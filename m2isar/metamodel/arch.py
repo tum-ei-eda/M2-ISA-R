@@ -352,7 +352,6 @@ class Memory(Symbol):
 	scalar and array registers and/or memories.
 	"""
 
-	range: RangeSpec
 	children: "list[Memory]"
 	parent: "Union['Memory', None]"
 	_initval: "dict[int, Union[int, Parameter, BaseNode]]"
@@ -369,15 +368,6 @@ class Memory(Symbol):
 		"""Return the initial value for the given index."""
 
 		return get_const_or_val(self._initval[idx])
-
-	@property
-	def data_range(self):
-		"""Returns a RangeSpec object with upper=range.upper-range.lower, lower=0."""
-
-		if self.range.upper is None or self.range.lower is None:
-			return None
-
-		return RangeSpec(self.range.upper - self.range.lower, 0)
 
 	@property
 	def is_csr_reg(self) -> bool:
