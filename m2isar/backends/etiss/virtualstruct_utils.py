@@ -14,7 +14,7 @@ from typing import List, Union
 from collections import defaultdict
 import xml.etree.ElementTree as ET
 from xml.etree import ElementTree, ElementInclude
-from ... import M2NameError, M2TypeError, M2ValueError
+from ... import M2NameError, M2UnsupportedError, M2ValueError
 from ...metamodel import arch, type_info, attribute_info
 
 DEFAULT_ALIASES = {"zero": "x0", "ra": "x1", "sp": "x2", "gp": "x3", "tp": "x4", "t0": "x5", "t1": "x6", "t2": "x7", "s0": "x8", "fp": "x8", "s1": "x9", "a0": "x10", "a1": "x11", "a2": "x12", "a3": "x13", "a4": "x14", "a5": "x15", "a6": "x16", "a7": "x17", "s2": "x18", "s3": "x19", "s4": "x20", "s5": "x21", "s6": "x22", "s7": "x23", "s8": "x24", "s9": "x25", "s10": "x26", "s11": "x27", "t3": "x28", "t4": "x29", "t5": "x30", "t6": "x31"}
@@ -162,7 +162,7 @@ def get_gdb_mapping(mapping: dict,
 				ele_size = mem.ty.size
 			else:
 				# Alias of Alias is prohibited for now!
-				raise M2TypeError(f"GDB register {name} maps to {mem.name} of type {mem.ty}, not an array or scalar")
+				raise M2UnsupportedError(f"GDB register {name} maps to {mem.name} of type {mem.ty}, not an array or scalar")
 			if arch.get_const_or_val(ele_size) < sz and name not in [f"v{i}" for i in range(32)]:
 				raise M2ValueError(f"GDB register {name} has {sz} bits, more than its {ele_size}-bit element")
 			name2 = mem.name
@@ -254,7 +254,7 @@ def get_virtualstruct_regs(mapping: dict,
 				ele_size = mem.ty.size
 			else:
 				# Alias of Alias is prohibited for now!
-				raise M2TypeError(f"GDB register {name} maps to {mem.name} of type {mem.ty}, not an array or scalar")
+				raise M2UnsupportedError(f"GDB register {name} maps to {mem.name} of type {mem.ty}, not an array or scalar")
 			name = mem.name
 			if arch.get_const_or_val(ele_size) < sz and name not in [f"v{i}" for i in range(32)]:
 				raise M2ValueError(f"GDB register {name} has {sz} bits, more than its {ele_size}-bit element")

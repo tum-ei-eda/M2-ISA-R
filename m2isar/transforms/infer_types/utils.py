@@ -9,7 +9,7 @@
 from typing import Union
 
 from m2isar.metamodel import arch, behav, type_info
-from m2isar import M2TypeError
+from m2isar import M2TypeError, M2UnsupportedError
 
 
 def type_shape_is_equal(lhs_type : Union[type_info.PrimitiveType, type_info.ArrayType], rhs_type : Union[type_info.PrimitiveType, type_info.ArrayType]):
@@ -95,9 +95,9 @@ def helper_expr_size(sub_expr: behav.BaseNode):
                     if type(expr.right) == behav.Literal:
                             return (-1 * int(expr.right.value))
             else:
-                    raise M2TypeError(f"Not supported Operation value Type {expr.op.value} within mem access range")
+                    raise M2UnsupportedError(f"Not supported Operation value Type {expr.op.value} within mem access range")
 
     elif type(sub_expr) == behav.NamedReference:
             return 0
     else:
-            raise M2TypeError(f"Not supported expr Type {type(sub_expr)} within mem access range")
+            raise M2UnsupportedError(f"Not supported expr Type {type(sub_expr)} within mem access range")

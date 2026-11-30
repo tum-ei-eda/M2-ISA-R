@@ -11,7 +11,7 @@ import itertools
 import logging
 from typing import Union
 
-from ... import (M2DuplicateError, M2NameError, M2TypeError, M2ValueError,
+from ... import (M2DuplicateError, M2NameError, M2TypeError, M2UnsupportedError, M2ValueError,
                  flatten)
 from ...metamodel import arch, behav, type_info, attribute_info, intrinsics
 from ...metamodel.code_info import FunctionInfoFactory
@@ -153,7 +153,7 @@ class ArchitectureModelBuilder(CoreDSL2Visitor):
 				elif isinstance(item.parent, (arch.RegisterBank, arch.Register)):
 					register_aliases[item.name] = item
 				else:
-					raise M2TypeError(f"Unhandled alias parent type: {type(item.parent)}")
+					raise M2UnsupportedError(f"Unhandled alias parent type: {type(item.parent)}")
 				register_aliases[item.name] = item
 			elif isinstance(item, arch.Function):
 				functions[item.name] = item
@@ -462,7 +462,7 @@ class ArchitectureModelBuilder(CoreDSL2Visitor):
 				# instantiate M2-ISA-R object, keep track of parent - child relations
 
 				if attribute_info.RegisterAttribute.IS_PC in attributes:
-					raise NotImplementedError(f"The program counter must be a register not an alias with name {name}")
+					raise M2UnsupportedError(f"The program counter must be a register, not the alias {name}")
 
 				# Alias require a range to store details in Array, where it exactly points to (Ty is lhs info)
 				alias = arch.Alias(name, reference, range_spec, type_, attributes)
@@ -518,7 +518,7 @@ class ArchitectureModelBuilder(CoreDSL2Visitor):
 						size = [self.visit(obj) for obj in decl.size]
 
 					if len(size) > 1:
-						raise NotImplementedError("arrays with more than one dimension are not supported")
+						raise M2UnsupportedError("arrays with more than one dimension are not supported")
 
 					if decl.init is not None:
 						init = self.visit(decl.init)
@@ -545,7 +545,7 @@ class ArchitectureModelBuilder(CoreDSL2Visitor):
 						reg = arch.Register(name, copy.copy(type_), attributes)
 						reg.coredsl_const = 'const' in qualifiers
 					else:
-						raise NotImplementedError("Only constant Parameter and Int allowed as dimension for register size")
+						raise M2UnsupportedError("Only constant Parameter and Int allowed as dimension for register size")
 
 					assert isinstance(reg, Union[arch.Register, arch.RegisterBank])
 					
@@ -585,7 +585,7 @@ class ArchitectureModelBuilder(CoreDSL2Visitor):
 						size = [self.visit(obj) for obj in decl.size]
 
 					if len(size) > 1:
-						raise NotImplementedError("arrays with more than one dimension are not supported")
+						raise M2UnsupportedError("arrays with more than one dimension are not supported")
 
 					if decl.init is not None:
 						init = self.visit(decl.init)
@@ -737,11 +737,11 @@ class ArchitectureModelBuilder(CoreDSL2Visitor):
 	def visitInitializerList(self, ctx: CoreDSL2Parser.InitializerListContext):
 		values = [self.visit(init) for init in ctx.initializer()]
 		if any(isinstance(value, list) for value in values):
-			raise M2TypeError("Nested list initializers are unsupported")
+			raise M2UnsupportedError("Nested list initializers are unsupported")
 		return values
 
 	def visitDeref_expression(self, ctx):
-		raise M2TypeError("Composite member access is not supported by model lowering")
+		raise M2UnsupportedError("Composite member access is not supported by model lowering")
 
 	def visitIntrinsic_expression(self, ctx):
 		from .behavior_model_builder import BehaviorModelBuilder

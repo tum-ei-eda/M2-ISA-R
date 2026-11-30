@@ -12,7 +12,7 @@ from dataclasses import asdict, dataclass
 from itertools import chain
 from string import Template
 
-from ... import M2TypeError, M2ValueError
+from ... import M2TypeError, M2UnsupportedError, M2ValueError
 from ...metamodel import arch, type_info, attribute_info
 from ...metamodel.code_info import LineInfo
 from . import replacements
@@ -56,10 +56,10 @@ def reg_type_info(reg) -> str:
     elif isinstance(reg.ty, type_info.PointerType):
         return reg_type_info(reg.ty)
     else:
-        raise M2TypeError("Register type must be ArrayType or PrimitiveType")
+        raise M2UnsupportedError("Register type must be ArrayType or PrimitiveType")
 
     if ty.kind not in (type_info.TypeKind.UINT, type_info.TypeKind.INT):
-        raise M2TypeError(f"ETISS supports only integer registers, not {ty}")
+        raise M2UnsupportedError(f"ETISS supports only integer registers, not {ty}")
 
     return data_type_map[ty.kind]
 

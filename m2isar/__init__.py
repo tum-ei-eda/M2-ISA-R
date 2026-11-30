@@ -37,6 +37,9 @@ class M2TypeError(TypeError, M2Error):
 class M2SyntaxError(SyntaxError, M2Error):
 	pass
 
+class M2UnsupportedError(NotImplementedError, M2Error):
+	"""Valid input that this frontend, transform or backend cannot handle (yet)."""
+
 def flatten(xs):
 	for x in xs:
 		if isinstance(x, Iterable) and not isinstance(x, (str, bytes)):

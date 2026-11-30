@@ -27,7 +27,7 @@ from copy import deepcopy
 
 from m2isar.metamodel import arch, behav, type_info
 from m2isar.metamodel.utils import fixed_point
-from ... import M2TypeError
+from ... import M2TypeError, M2UnsupportedError
 from ...diagnostics import M2ValidationError, location
 from ...metamodel.utils.ExprMutator import ExprMutator
 from ..validate_behav.constants import range_size
@@ -412,7 +412,7 @@ class InferTypesMutator(ExprMutator):
             expr.ty = reference.ty
         elif isinstance(reference, arch.Alias):  # propagate type from aliased mem or reg bank
             if reference.length != 1:
-                raise M2TypeError(f"Alias {reference.name} of {reference.length} elements needs an index{location(expr)}")
+                raise M2UnsupportedError(f"Type inference needs an index on alias {reference.name} of {reference.length} elements{location(expr)}")
             if isinstance(reference.parent, (arch.Memory, arch.RegisterBank, arch.Variable)):
                 # expr.ty = self.generate(behav.NamedReference(reference.parent), context)
                 assert isinstance(reference.ty, type_info.PointerType)
@@ -422,7 +422,7 @@ class InferTypesMutator(ExprMutator):
                 expr.ty = reference.parent.ty
                 assert expr.ty is not None
             else:
-                raise NotImplementedError(
+                raise M2UnsupportedError(
                     f"Alias parent type {type(reference.parent)} not supported for type inference"
                 )
         elif isinstance(reference, arch.Intrinsic):
@@ -434,7 +434,7 @@ class InferTypesMutator(ExprMutator):
         elif isinstance(reference, arch.FnParam):
             expr.ty = reference.ty
         else:
-            raise NotImplementedError(f"Reference to {type(reference).__name__} {reference.name} not supported for type inference")
+            raise M2UnsupportedError(f"Reference to {type(reference).__name__} {reference.name} not supported for type inference")
 
         return expr
 
@@ -556,9 +556,9 @@ def helper_expr_size(sub_expr: behav.BaseNode):
             if type(expr.right) == behav.Literal:
                 return -1 * int(expr.right.value)
         else:
-            raise M2TypeError(f"Operator {expr.op.value} is not supported in a memory access range{location(expr)}")
+            raise M2UnsupportedError(f"Operator {expr.op.value} is not supported in a memory access range{location(expr)}")
 
     elif type(sub_expr) == behav.NamedReference:
         return 0
     else:
-        raise M2TypeError(f"{type(sub_expr).__name__} is not supported in a memory access range{location(sub_expr)}")
+        raise M2UnsupportedError(f"{type(sub_expr).__name__} is not supported in a memory access range{location(sub_expr)}")

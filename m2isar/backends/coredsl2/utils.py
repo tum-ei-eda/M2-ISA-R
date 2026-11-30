@@ -17,7 +17,7 @@ from fractions import Fraction
 
 import numpy as np
 
-from ... import M2TypeError, M2ValueError
+from ... import M2UnsupportedError, M2ValueError
 
 from m2isar.metamodel import arch, behav, type_info, attribute_info
 from m2isar.metamodel.type_info import TypeKind, ArrayType, PointerType, FixedType, QuantizationMode, OverflowMode
@@ -137,7 +137,7 @@ class CoreDSL2Writer:
             return
         kind_str = KIND2STR.get(ty.kind)
         if kind_str is None:
-            raise M2TypeError(f"The CoreDSL writer cannot write type {ty}")
+            raise M2UnsupportedError(f"The CoreDSL writer cannot write type {ty}")
         self.write(kind_str)
         if ty.size is not None:
             self.write("<")
@@ -161,7 +161,7 @@ class CoreDSL2Writer:
         assert isinstance(arr, np.ndarray)
         dims = arr.shape
         if len(dims) != 1:
-            raise M2ValueError(f"The CoreDSL writer can only write 1-D array initializers, not shape {dims}")
+            raise M2UnsupportedError(f"The CoreDSL writer can only write 1-D array initializers, not shape {dims}")
         n_elems = len(arr)
         multi_row = n_elems > max_elems_per_row
         if multi_row:
@@ -509,7 +509,7 @@ class CoreDSL2Writer:
         # print("data_range", register_alias.data_range)
         # print("_initval", register_alias._initval)
         if register_alias._initval:
-            raise M2ValueError(f"Register alias {register_alias.name} has an initial value, which CoreDSL cannot express")
+            raise M2UnsupportedError(f"Register alias {register_alias.name} has an initial value, which CoreDSL cannot express")
         # print("length", register_alias.length)
         # print("parent", register_alias.parent)
         # print("range", register_alias.range)
@@ -589,7 +589,7 @@ class CoreDSL2Writer:
         # print("data_range", memory_alias.data_range)
         # print("_initval", memory_alias._initval)
         if memory_alias._initval:
-            raise M2ValueError(f"Memory alias {memory_alias.name} has an initial value, which CoreDSL cannot express")
+            raise M2UnsupportedError(f"Memory alias {memory_alias.name} has an initial value, which CoreDSL cannot express")
         # print("length", memory_alias.length)
         # print("parent", memory_alias.parent)
         # print("range", memory_alias.range)

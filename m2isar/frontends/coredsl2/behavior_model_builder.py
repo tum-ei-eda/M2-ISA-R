@@ -12,7 +12,7 @@ import logging
 import numpy as np
 from typing import TYPE_CHECKING, Union
 
-from ... import M2NameError, M2SyntaxError, M2TypeError, flatten
+from ... import M2NameError, M2SyntaxError, M2TypeError, M2UnsupportedError, flatten
 from ...metamodel import arch, behav, type_info, intrinsics, attribute_info
 from ...metamodel.code_info import (BranchEntryInfoFactory, BranchInfo,
                                     LineInfoPlacement)
@@ -235,7 +235,7 @@ class BehaviorModelBuilder(CoreDSL2Visitor):
 						raise M2TypeError("List initializer requires an array")
 					initializer_elements = list(init)
 					if any(isinstance(element, list) for element in init):
-						raise M2TypeError("Nested list initializers are unsupported")
+						raise M2UnsupportedError("Nested list initializers are unsupported")
 					try:
 						values = [exprInterpretVisitor.generate(element, True) for element in init]
 					except NotImplementedError as exc:

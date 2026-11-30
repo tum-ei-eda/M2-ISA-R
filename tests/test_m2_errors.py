@@ -3,8 +3,11 @@ import pickle
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
-from m2isar import M2NameError, M2TypeError, M2ValueError
+from m2isar import M2Error, M2NameError, M2TypeError, M2UnsupportedError, M2ValueError
+from m2isar.backends.etiss import writer as etiss_writer
+from m2isar.backends.spike.plugin import Unsupported
 from m2isar.backends.disass.asm_formatter import AsmFormatter
 from m2isar.backends.etiss.virtualstruct_utils import process_gdb_xml_descr_args
 from m2isar.frontends.coredsl2.parser import main as parse
@@ -76,6 +79,23 @@ class M2ErrorTest(unittest.TestCase):
             process_gdb_xml_descr_args(['no_colon'], ['C'])
         with self.assertRaisesRegex(M2NameError, 'Unknown core D'):
             process_gdb_xml_descr_args(['D:regs.xml'], ['C'])
+
+    def test_unsupported_error(self):
+        self.assertTrue(issubclass(M2UnsupportedError, NotImplementedError))
+        self.assertTrue(issubclass(M2UnsupportedError, M2Error))
+        self.assertTrue(issubclass(Unsupported, M2UnsupportedError))
+
+    def test_multidimensional_register_is_unsupported(self):
+        self.assert_parse_fails(
+            'Core C { architectural_state { register unsigned<32> X[32] [[is_main_reg]]; register unsigned<8> R[2][2]; } }',
+            'arrays with more than one dimension are not supported')
+
+    def test_etiss_rejects_fixed_point(self):
+        self.parse('Core C { architectural_state { register unsigned<32> X[32] [[is_main_reg]]; register fixed<8, 1> Q; } }')
+        model = self.directory / 'gen_model' / 'test.m2isarmodel'
+        with mock.patch('sys.argv', ['etiss_writer', str(model)]), \
+                self.assertRaisesRegex(M2UnsupportedError, 'does not support fixed-point types.*register Q'):
+            etiss_writer.setup()
 
 
 if __name__ == '__main__':

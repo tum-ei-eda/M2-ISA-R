@@ -15,7 +15,7 @@ import pickle
 import shutil
 import time
 
-from ... import M2TypeError, M2ValueError
+from ... import M2UnsupportedError, M2ValueError
 from ...metamodel import M2Model, check_model_version
 from ...metamodel.utils.fixed_point import fixed_point_uses
 from ...transforms.merge_always_blocks import merge_always_blocks
@@ -130,7 +130,7 @@ def setup():
 	for core in model_obj.cores.values():
 		uses = fixed_point_uses(core)
 		if uses:
-			raise M2TypeError(f"the ETISS backend does not support fixed-point types, used in core {core.name} by "
+			raise M2UnsupportedError(f"the ETISS backend does not support fixed-point types, used in core {core.name} by "
 				+ ", ".join(uses))
 
 	# ETISS expects the legacy representation in which always behavior is
