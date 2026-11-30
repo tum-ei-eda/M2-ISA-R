@@ -13,7 +13,7 @@ import pathlib
 import pickle
 import sys
 
-from ... import M2Error, M2SyntaxError
+from ... import M2DuplicateError, M2Error, M2SyntaxError, M2ValueError
 from ...metamodel import M2_METAMODEL_VERSION, M2Model, arch, behav, type_info, attribute_info
 from ...metamodel.code_info import CodeInfoBase
 from .architecture_model_builder import ArchitectureModelBuilder
@@ -303,7 +303,8 @@ def main(argv=None):
 			if attribute_info.InstrAttribute.ENABLE in instr_def.attributes:
 				enable_attr = instr_def.attributes[attribute_info.InstrAttribute.ENABLE]
 				assert isinstance(enable_attr, list)
-				assert len(enable_attr) == 1
+				if len(enable_attr) != 1:
+					raise M2ValueError(f"[[enable]] of instruction {instr_def.name} takes one expression, not {len(enable_attr)}")
 				enable_attr = enable_attr[0]
 				enable = try_eval_bool(enable_attr, core_def.parameters, core_def.memories, core_def.memory_aliases, instr_def.fields, core_def.functions, warned_fns)
 				if enable is not None:
@@ -341,7 +342,8 @@ def main(argv=None):
 					overwritten_instrs.append((instructions_by_enc[instr_id], instr_def))
 				instructions_by_enc[instr_id] = instr_def
 			else:
-				assert instr_name not in unencoded_instructions_by_name
+				if instr_name in unencoded_instructions_by_name:
+					raise M2DuplicateError(f"Instruction {instr_name} without encoding is defined twice")
 				unencoded_instructions_by_name[instr_name] = instr_def
 		core_def.instructions = instructions_by_enc
 		core_def.unencoded_instructions = unencoded_instructions_by_name

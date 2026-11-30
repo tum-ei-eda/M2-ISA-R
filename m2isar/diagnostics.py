@@ -2,15 +2,22 @@
 from . import M2Error, M2SyntaxError
 
 
+def location(*nodes):
+    """`` @ file:line`` of the first of ``nodes`` (behavior nodes or line infos) with a source location, else ``''``."""
+    for node in nodes:
+        line_info = getattr(node, 'line_info', node)
+        if getattr(line_info, 'file_path', None) is not None:
+            return f' @ {line_info.file_path}:{line_info.start_line_no}'
+    return ''
+
+
 class M2ValidationError(M2Error):
     def __init__(self, message, issue, line_info=None):
         self.issue_code = (issue if issue.startswith('org.eclipse.') else
                            'com.minres.coredsl.' + issue)
         self.line_info = line_info
         self.related_diagnostics = []
-        location = '' if line_info is None else (
-            f' @ {line_info.file_path}:{line_info.start_line_no}')
-        super().__init__(f'{message} [{self.issue_code}]{location}')
+        super().__init__(f'{message} [{self.issue_code}]{location(line_info)}')
 
     def __str__(self):
         return '\n'.join([super().__str__(), *(str(item) for item in self.related_diagnostics)])

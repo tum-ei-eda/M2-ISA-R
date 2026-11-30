@@ -56,9 +56,10 @@ def reg_type_info(reg) -> str:
     elif isinstance(reg.ty, type_info.PointerType):
         return reg_type_info(reg.ty)
     else:
-        raise TypeError("Register type must be ArrayType or PrimitiveType")
+        raise M2TypeError("Register type must be ArrayType or PrimitiveType")
 
-    assert ty.kind in (type_info.TypeKind.UINT, type_info.TypeKind.INT)
+    if ty.kind not in (type_info.TypeKind.UINT, type_info.TypeKind.INT):
+        raise M2TypeError(f"ETISS supports only integer registers, not {ty}")
 
     return data_type_map[ty.kind]
 

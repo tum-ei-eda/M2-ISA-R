@@ -12,6 +12,7 @@ import logging
 import pathlib
 from typing import List
 
+from ... import M2NameError
 from .parser_gen import CoreDSL2Listener, CoreDSL2Parser, CoreDSL2Visitor
 from .utils import make_parser
 
@@ -40,7 +41,8 @@ class Importer(CoreDSL2Listener):
 			self.got_new = True
 			self.imported.add(filename)
 			import_path = self.search_path / filename
-			assert import_path.is_file()
+			if not import_path.is_file():
+				raise M2NameError(f"Imported file {filename} not found in {self.search_path}")
 
 			parser = make_parser(import_path)
 
@@ -110,7 +112,8 @@ class VisitImporter(CoreDSL2Visitor):
 			# extract file path and search path
 			file_path = pathlib.Path(filename)
 			file_dir = file_path.parent
-			assert file_path.is_file()
+			if not file_path.is_file():
+				raise M2NameError(f"Input file {file_path} not found")
 
 			parser = make_parser(file_path)
 
@@ -141,7 +144,8 @@ class ImportPathExtender(CoreDSL2Visitor):
 	def visitImport_file(self, ctx: CoreDSL2Parser.Import_fileContext):
 		fname = ctx.uri.text.replace('"', "")
 		found_paths = [x for x in self.search_paths if (x / fname).is_file()]
-		assert len(found_paths) > 0, f"{fname} not found in search paths: " + ", ".join(map(str, self.search_paths))
+		if not found_paths:
+			raise M2NameError(f"Imported file {fname} not found in search paths: " + ", ".join(map(str, self.search_paths)))
 		found_path = found_paths[0]
 		filename = found_path / fname
 		assert filename.is_file()

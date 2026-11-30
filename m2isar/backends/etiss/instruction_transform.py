@@ -15,7 +15,7 @@ from itertools import chain
 from string import Template
 from functools import singledispatchmethod
 
-from ... import M2NameError, M2SyntaxError, M2ValueError, flatten
+from ... import M2NameError, M2SyntaxError, M2TypeError, M2ValueError, flatten
 from ...metamodel import arch, behav, type_info, attribute_info
 from ...metamodel.code_info import LineInfoPlacement
 from ...metamodel.utils.ExprVisitor import ExprVisitor
@@ -256,7 +256,8 @@ class InstructionTransformVisitor(ExprVisitor):
 			actual_ele_size = 1 << (expr.var.ty.size - 1).bit_length()
 			actual_ele_kind = expr.var.ty.kind
 		elif isinstance(expr.var.ty, type_info.ArrayType):
-			assert(isinstance(expr.var.ty.element_type, type_info.PrimitiveType))
+			if not isinstance(expr.var.ty.element_type, type_info.PrimitiveType):
+				raise M2TypeError(f"ETISS does not support variable {expr.var.name} of type {expr.var.ty}")
 			actual_ele_size = 1 << (expr.var.ty.element_type.size - 1).bit_length()
 			actual_ele_kind = expr.var.ty.element_type.kind
 			array_str = f"[{arch.get_const_or_val(expr.var.ty.length)}]"
@@ -937,8 +938,8 @@ class InstructionTransformVisitor(ExprVisitor):
 				ref = ""
 				name = f"{ref}{replacements.default_prefix}{name}"
 			signed = False
-			assert(isinstance(referred_var.ty, type_info.PointerType))
-			assert(isinstance(referred_var.ty.ty, type_info.PrimitiveType))
+			if not (isinstance(referred_var.ty, type_info.PointerType) and isinstance(referred_var.ty.ty, type_info.PrimitiveType)):
+				raise M2TypeError(f"ETISS does not support alias {referred_var.name} of type {referred_var.ty}")
 			size = referred_var.ty.size
 			context.used_arch_data = True
 
@@ -949,7 +950,8 @@ class InstructionTransformVisitor(ExprVisitor):
 			static = attribute_info.AccessAttribute.READ
 
 		elif isinstance(referred_var, arch.Variable):
-			assert isinstance(referred_var.ty, type_info.PrimitiveType)
+			if not isinstance(referred_var.ty, type_info.PrimitiveType):
+				raise M2TypeError(f"ETISS does not support variable {referred_var.name} of type {referred_var.ty}")
 			signed = referred_var.ty.kind == type_info.TypeKind.INT
 			size = referred_var.ty.size
 			if context.static_scalars:
@@ -1159,7 +1161,8 @@ class InstructionTransformVisitor(ExprVisitor):
 			return CodeString(str(twocomp_lit) + postfix, True, size, sign, line_infos=expr.line_info)
 		# IntLiteral
 		else:
-			assert(expr.ty.kind in [type_info.TypeKind.INT, type_info.TypeKind.UINT])
+			if expr.ty.kind not in (type_info.TypeKind.INT, type_info.TypeKind.UINT):
+				raise M2TypeError(f"ETISS does not support literal {expr.value!r} of type {expr.ty}")
 			lit = int(expr.value)
 			if expr.ty.size is None:
 				size = lit.bit_length()
@@ -1188,7 +1191,8 @@ class InstructionTransformVisitor(ExprVisitor):
 
 	@generate.register
 	def _(self, expr: behav.Tensor, context: TransformerContext):
-		assert(expr.ty.element_type.kind in [type_info.TypeKind.INT, type_info.TypeKind.UINT])
+		if expr.ty.element_type.kind not in (type_info.TypeKind.INT, type_info.TypeKind.UINT):
+			raise M2TypeError(f"ETISS does not support array initializer of type {expr.ty}")
 		#  no element_type transformation if sizes dont fit
 		sign = (expr.ty.element_type.kind == type_info.TypeKind.INT)
 		size = expr.ty.element_type.size

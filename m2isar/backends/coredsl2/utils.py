@@ -17,6 +17,8 @@ from fractions import Fraction
 
 import numpy as np
 
+from ... import M2TypeError, M2ValueError
+
 from m2isar.metamodel import arch, behav, type_info, attribute_info
 from m2isar.metamodel.type_info import TypeKind, ArrayType, PointerType, FixedType, QuantizationMode, OverflowMode
 
@@ -30,7 +32,8 @@ def value_str(value) -> str:
     ``Fraction(2)`` -> ``2.0``."""
     if isinstance(value, Fraction):
         k = value.denominator.bit_length() - 1
-        assert value.denominator == 1 << k, f"{value} is not a binary fraction"
+        if value.denominator != 1 << k:
+            raise M2ValueError(f"{value} is not a binary fraction")
         digits = str(abs(value.numerator) * 5 ** k).rjust(k + 1, "0")  # |value| * 10**k
         whole, frac = digits[:len(digits) - k], digits[len(digits) - k:]
         return f"{'-' if value < 0 else ''}{whole}.{frac or '0'}"
@@ -133,7 +136,8 @@ class CoreDSL2Writer:
             self.write(fixed_type_str(ty))
             return
         kind_str = KIND2STR.get(ty.kind)
-        assert kind_str is not None, f"Missing string for type kind {ty.kind}"
+        if kind_str is None:
+            raise M2TypeError(f"The CoreDSL writer cannot write type {ty}")
         self.write(kind_str)
         if ty.size is not None:
             self.write("<")
@@ -156,7 +160,8 @@ class CoreDSL2Writer:
     def write_array(self, arr, max_elems_per_row: int = 12):
         assert isinstance(arr, np.ndarray)
         dims = arr.shape
-        assert len(dims) == 1
+        if len(dims) != 1:
+            raise M2ValueError(f"The CoreDSL writer can only write 1-D array initializers, not shape {dims}")
         n_elems = len(arr)
         multi_row = n_elems > max_elems_per_row
         if multi_row:
@@ -503,7 +508,8 @@ class CoreDSL2Writer:
         self.write(f" {register_alias.name}")
         # print("data_range", register_alias.data_range)
         # print("_initval", register_alias._initval)
-        assert len(register_alias._initval) == 0
+        if register_alias._initval:
+            raise M2ValueError(f"Register alias {register_alias.name} has an initial value, which CoreDSL cannot express")
         # print("length", register_alias.length)
         # print("parent", register_alias.parent)
         # print("range", register_alias.range)
@@ -514,11 +520,12 @@ class CoreDSL2Writer:
         rng = register_alias.range
         lower, upper = rng.lower, rng.upper
         if register_alias.length == 1:
-            assert lower == upper
+            if lower != upper:
+                raise M2ValueError(f"Register alias {register_alias.name} of one element has range [{upper}:{lower}]")
             self.write(f"[{lower}]")
         else:
-            assert register_alias.length > 1
-            assert lower != upper
+            if register_alias.length <= 1 or lower == upper:
+                raise M2ValueError(f"Register alias {register_alias.name} of {register_alias.length} elements has range [{upper}:{lower}]")
             # TODO: check endianess
             self.write(f"[{upper}:{lower}]")
         self.write(";", nl=True)
@@ -581,7 +588,8 @@ class CoreDSL2Writer:
         self.write(f" {memory_alias.name}")
         # print("data_range", memory_alias.data_range)
         # print("_initval", memory_alias._initval)
-        assert len(memory_alias._initval) == 0
+        if memory_alias._initval:
+            raise M2ValueError(f"Memory alias {memory_alias.name} has an initial value, which CoreDSL cannot express")
         # print("length", memory_alias.length)
         # print("parent", memory_alias.parent)
         # print("range", memory_alias.range)
@@ -592,11 +600,12 @@ class CoreDSL2Writer:
         rng = memory_alias.range
         lower, upper = rng.lower, rng.upper
         if memory_alias.length == 1:
-            assert lower == upper
+            if lower != upper:
+                raise M2ValueError(f"Memory alias {memory_alias.name} of one element has range [{upper}:{lower}]")
             self.write(f"[{lower}]")
         else:
-            assert memory_alias.length > 1
-            assert lower != upper
+            if memory_alias.length <= 1 or lower == upper:
+                raise M2ValueError(f"Memory alias {memory_alias.name} of {memory_alias.length} elements has range [{upper}:{lower}]")
             # TODO: check endianess
             self.write(f"[{upper}:{lower}]")
         self.write(";", nl=True)

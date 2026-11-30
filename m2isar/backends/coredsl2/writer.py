@@ -13,7 +13,7 @@ import argparse
 import logging
 import pathlib
 
-
+from ... import M2ValueError
 from ...metamodel import attribute_info, load_model
 from ...metamodel.utils.scalar_staticness import VarAccessVisitor
 from .utils import CoreDSL2Writer
@@ -46,9 +46,11 @@ def write_cdsl_splitted(model_obj, out_path, ext: str = "core_desc", metrics=Non
         container.instructions.update(container.unencoded_instructions)
         container.unencoded_instructions = {}
     assign_block_access(model_obj)
-    assert out_path is not None
+    if out_path is None:
+        raise M2ValueError("--splitted needs an output directory")
     out_path = pathlib.Path(out_path)
-    assert out_path.is_dir(), "Expecting output directory when using --splitted"
+    if not out_path.is_dir():
+        raise M2ValueError(f"--splitted needs an output directory, but {out_path} is none")
     num_cores = len(model_obj.cores)
     num_sets = len(model_obj.sets)
     visitor = CDSLWriterVisitor()

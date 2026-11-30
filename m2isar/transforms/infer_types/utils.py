@@ -84,7 +84,8 @@ def helper_expr_size(sub_expr: behav.BaseNode):
             return helper_expr_size(expr)
     elif type(sub_expr) == behav.BinaryOperation:
             expr = sub_expr
-            assert isinstance(expr.left, behav.NamedReference)
+            if not isinstance(expr.left, behav.NamedReference):
+                raise M2TypeError("A memory access range must start at a named reference")
 
             if expr.op.value == "+":
                     if type(expr.right) == behav.Literal:

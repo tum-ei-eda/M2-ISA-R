@@ -16,6 +16,8 @@ import re
 import ast
 import operator as op
 
+from ... import M2NameError, M2TypeError
+
 operators = {ast.Add: op.add, ast.Sub: op.sub, ast.Mult: op.mul,
 			 ast.Div: op.truediv, ast.Pow: op.pow, ast.BitXor: op.xor,
 			 ast.USub: op.neg}
@@ -122,11 +124,13 @@ class AsmFormatter(Formatter):
 			return operators[type(node.op)](self.eval_(node.operand, args, kwargs))
 		elif isinstance(node, ast.Call):
 			if node.func.id == "name":
-				assert len(node.args) == 1
+				if len(node.args) != 1:
+					raise M2TypeError(f"name() in an assembly string takes one argument, not {len(node.args)}")
 				return NAMES[self.eval_(node.args[0], args, kwargs)]
 			if node.func.id == "fname":
-				assert len(node.args) == 1
+				if len(node.args) != 1:
+					raise M2TypeError(f"fname() in an assembly string takes one argument, not {len(node.args)}")
 				return FNAMES[self.eval_(node.args[0], args, kwargs)]
-			assert False
+			raise M2NameError(f"Unknown function {node.func.id}() in an assembly string")
 		else:
 			raise TypeError(node)

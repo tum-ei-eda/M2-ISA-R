@@ -1,0 +1,82 @@
+"""Invalid input, models and arguments raise M2 errors, not AssertionError."""
+import pickle
+import tempfile
+import unittest
+from pathlib import Path
+
+from m2isar import M2NameError, M2TypeError, M2ValueError
+from m2isar.backends.disass.asm_formatter import AsmFormatter
+from m2isar.backends.etiss.virtualstruct_utils import process_gdb_xml_descr_args
+from m2isar.frontends.coredsl2.parser import main as parse
+from m2isar.metamodel import arch, dump_model, load_model, type_info
+
+
+class M2ErrorTest(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.directory = Path(directory.name)
+
+    def parse(self, source):
+        path = self.directory / 'test.core_desc'
+        path.write_text(source)
+        parse([str(path)])
+
+    def assert_parse_fails(self, source, message):
+        """The frontend logs ``message`` as critical and exits."""
+        with self.assertLogs('parser', 'CRITICAL') as logs, self.assertRaises(SystemExit):
+            self.parse(source)
+        self.assertIn(message, '\n'.join(logs.output))
+
+    def test_missing_import(self):
+        with self.assertRaisesRegex(M2NameError, 'missing.core_desc not found'):
+            self.parse('import "missing.core_desc"\nCore C { }')
+
+    def test_enable_takes_one_expression(self):
+        with self.assertRaisesRegex(M2ValueError, r'\[\[enable\]\] of instruction I takes one expression'):
+            self.parse('InstructionSet S { instructions { I [[enable(1, 2)]] { encoding: 32\'b0; behavior: {} } } }\n'
+                       'Core C provides S { }')
+
+    def test_conflicting_register_file_attributes(self):
+        self.assert_parse_fails(
+            'Core C { architectural_state { register unsigned<32> X[32] [[is_main_reg]] [[is_float_reg]]; } }',
+            'Register X can only be one of the main, float and vector register files')
+
+    def test_string_literal_in_behavior(self):
+        self.assert_parse_fails(
+            'Core C { architectural_state { register unsigned<32> X[32] [[is_main_reg]]; }\n'
+            'instructions { I { encoding: 32\'b0; behavior: { X[0] = "abc"; } } } }',
+            "Unsupported literal 'abc'")
+
+    def test_model_files(self):
+        path = self.directory / 'other.m2isarmodel'
+        path.write_bytes(pickle.dumps({}))
+        with self.assertRaisesRegex(M2TypeError, 'does not hold an M2Model'):
+            load_model(path)
+        with self.assertRaisesRegex(M2ValueError, 'Invalid suffix .txt'):
+            dump_model(None, self.directory / 'model.txt')
+
+    def test_metamodel_constructors(self):
+        with self.assertRaises(M2TypeError):
+            type_info.FixedType(type_info.TypeKind.INT, 8, 1)
+        with self.assertRaises(M2TypeError):
+            arch.Memory('M', type_info.PrimitiveType(type_info.TypeKind.VOID, 0), 4, {})
+        with self.assertRaises(M2TypeError):
+            arch.FnParam('p', type_info.ArrayType(type_info.PrimitiveType(type_info.TypeKind.UINT, 8), 4))
+
+    def test_assembly_format_functions(self):
+        self.assertEqual(AsmFormatter().format('{name(rd)}, {imm}', rd=1, imm=4), 'ra, 4')
+        with self.assertRaisesRegex(M2TypeError, 'takes one argument'):
+            AsmFormatter().format('{name(rd, rd)}', rd=1)
+        with self.assertRaisesRegex(M2NameError, 'Unknown function foo'):
+            AsmFormatter().format('{foo(rd)}', rd=1)
+
+    def test_gdb_mapping_arguments(self):
+        with self.assertRaisesRegex(M2ValueError, 'expected core:path'):
+            process_gdb_xml_descr_args(['no_colon'], ['C'])
+        with self.assertRaisesRegex(M2NameError, 'Unknown core D'):
+            process_gdb_xml_descr_args(['D:regs.xml'], ['C'])
+
+
+if __name__ == '__main__':
+    unittest.main()

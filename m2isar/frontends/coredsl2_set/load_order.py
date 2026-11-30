@@ -8,7 +8,7 @@
 
 from antlr4 import ParserRuleContext
 
-from m2isar import M2DuplicateError
+from m2isar import M2DuplicateError, M2NameError
 from ..coredsl2.parser_gen import CoreDSL2Parser, CoreDSL2Visitor
 
 
@@ -33,7 +33,8 @@ class LoadOrder(CoreDSL2Visitor):
 		self.instruction_sets[name] = ctx
 		stack = []
 		for e in ctx.extension:
-			assert e.text in self.stacks, f"Set not found: {e.text}. Missing include?"
+			if e.text not in self.stacks:
+				raise M2NameError(f"Instruction set {e.text} extended by {name} not found. Missing import?")
 			for x in self.stacks[e.text]:
 				if x not in stack:
 					stack.append(x)

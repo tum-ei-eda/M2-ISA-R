@@ -13,7 +13,7 @@ import pathlib
 import pickle
 import sys
 
-from ... import M2Error, M2SyntaxError
+from ... import M2Error, M2SyntaxError, M2ValueError
 from ...metamodel import M2_METAMODEL_VERSION, M2Model, arch, behav, type_info, attribute_info
 from ...metamodel.code_info import CodeInfoBase
 from ..coredsl2.parser import resolve_type_sizes, try_eval_bool
@@ -378,7 +378,8 @@ def _parse_model(args):
 			if attribute_info.InstrAttribute.ENABLE in instr_def.attributes:
 				enable_attr = instr_def.attributes[attribute_info.InstrAttribute.ENABLE]
 				assert isinstance(enable_attr, list)
-				assert len(enable_attr) == 1
+				if len(enable_attr) != 1:
+					raise M2ValueError(f"[[enable]] of instruction {instr_def.name} takes one expression, not {len(enable_attr)}")
 				enable_attr = enable_attr[0]
 				enable = try_eval_bool(enable_attr, set_def.parameters, set_def.memories, set_def.memory_aliases, instr_def.fields, set_def.functions, warned_fns)
 				if enable is not None:

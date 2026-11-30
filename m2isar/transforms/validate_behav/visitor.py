@@ -15,7 +15,8 @@ from functools import singledispatchmethod
 
 from m2isar.metamodel import arch, behav, type_info
 from m2isar.metamodel.utils import fixed_point
-from ...diagnostics import M2ValidationError, M2WarningError
+from ... import M2TypeError
+from ...diagnostics import M2ValidationError, M2WarningError, location
 from ...metamodel.utils.ExprVisitor import ExprVisitor
 from .constants import constant_value, holds_value, INDETERMINATE, range_size
 
@@ -368,8 +369,8 @@ class ValidateBehavVisitor(ExprVisitor):
                 context.emit_warning("Missing infered LHS binop type.", "incomplete-type-info", logger=logger, line_info=expr.left.line_info)
             if expr.right.ty is None:
                 context.emit_warning("Missing infered RHS binop type.", "incomplete-type-info", logger=logger, line_info=expr.right.line_info)
-            assert expr.left.ty is not None
-            assert expr.right.ty is not None
+            if expr.left.ty is None or expr.right.ty is None:
+                raise M2TypeError(f"Cannot check operator {op.value}: an operand type was not inferred{location(expr)}")
             if op.value in ["|", "&", "^"] and expr.left.ty.size != expr.right.ty.size:
                 context.emit_warning("Bitwise operations with differently size operands are discouraged.", "bit-op-missmatch", logger=logger, line_info=expr.line_info)
             if op.value in ["<<", ">>", ">>>"] and expr.right.ty.kind == type_info.TypeKind.INT:
@@ -517,8 +518,8 @@ class ValidateBehavVisitor(ExprVisitor):
             context.emit_warning("Missing infered assignment target type.", "incomplete-type-info", logger=logger, line_info=expr.target.line_info)
         if value.ty is None:
             context.emit_warning("Missing infered assignment expr type.", "incomplete-type-info", logger=logger, line_info=value.line_info)
-        assert expr.target.ty is not None
-        assert value.ty is not None
+        if expr.target.ty is None or value.ty is None:
+            raise M2TypeError(f"Cannot check an assignment whose types were not inferred{location(expr)}")
         if isinstance(expr.target.ty, type_info.ArrayType) or isinstance(value.ty, type_info.ArrayType):
             target = self._known_type_name(expr.target.ty)
             source = self._known_type_name(value.ty)
@@ -526,7 +527,8 @@ class ValidateBehavVisitor(ExprVisitor):
                 raise M2ValidationError(f'Cannot implicitly convert {source} to {target}',
                                         'InvalidAssignmentType', expr.line_info)
             return
-        assert isinstance(expr.target.ty, (type_info.PrimitiveType, type_info.FixedType))
+        if not isinstance(expr.target.ty, (type_info.PrimitiveType, type_info.FixedType)):
+            raise M2TypeError(f"Cannot assign to a target of type {expr.target.ty}{location(expr)}")
         self._validate_scalar_conversion(expr.target.ty, value, context, expr.line_info)
         if not emit_width_warnings:
             return  # Preserve collected semantic errors ahead of fatal warnings.

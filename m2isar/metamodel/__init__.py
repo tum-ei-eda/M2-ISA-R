@@ -40,6 +40,7 @@ from dataclasses import dataclass
 from m2isar.metamodel import type_info
 
 from . import arch, behav, code_info
+from .. import M2TypeError, M2ValueError
 
 M2_METAMODEL_VERSION = 6
 
@@ -124,7 +125,8 @@ def load_model(
     logger.debug("loading model: %s", str(model_path))
     with open(model_path, "rb") as f:
         model_obj: M2Model = pickle.load(f)
-    assert isinstance(model_obj, M2Model), "Expected M2Model"
+    if not isinstance(model_obj, M2Model):
+        raise M2TypeError(f"{model_path} does not hold an M2Model but {type(model_obj).__name__}")
     if model_obj.model_version != M2_METAMODEL_VERSION:
         message = (
             f"Loaded model uses metamodel version {model_obj.model_version}; "
@@ -147,10 +149,12 @@ def dump_model(
         suffix = out_path.suffix
         required_suffix = ".m2isarmodel"
         if suffix not in [required_suffix]:
-            assert len(suffix) == 0, f"Invalid suffix: {suffix}"
+            if len(suffix) != 0:
+                raise M2ValueError(f"Invalid suffix {suffix} for a model file, expected {required_suffix}")
             out_path = out_path.parent / f"{out_path.stem}{required_suffix}"
         else:
-            assert suffix == required_suffix, f"Invalid suffix: {suffix}, Expected: {required_suffix}"
+            if suffix != required_suffix:
+                raise M2ValueError(f"Invalid suffix {suffix} for a model file, expected {required_suffix}")
     logger.debug("dumping model: %s", out_path)
     with open(out_path, "wb") as f:
         pickle.dump(model_obj, f)

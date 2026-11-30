@@ -418,7 +418,8 @@ class ArchitectureModelBuilder(CoreDSL2Visitor):
 
 		# extract data type
 		type_ = self.visit(ctx.type_)
-		assert isinstance(type_, (type_info.PrimitiveType, type_info.FixedType, type_info.PointerType))
+		if not isinstance(type_, (type_info.PrimitiveType, type_info.FixedType, type_info.PointerType)):
+			raise M2TypeError(f"Unsupported type {type_} in an architectural state declaration")
 
 		# extract list of contained declarations for the given type
 		decls: "list[CoreDSL2Parser.DeclaratorContext]" = ctx.declarations
@@ -567,7 +568,8 @@ class ArchitectureModelBuilder(CoreDSL2Visitor):
 							self._float_reg_file = reg
 						elif reg.is_vector_reg:
 							self._vector_reg_file = reg
-						assert sum([reg.is_main_reg, reg.is_float_reg, reg.is_vector_reg]) <= 1
+						if sum([reg.is_main_reg, reg.is_float_reg, reg.is_vector_reg]) > 1:
+							raise M2ValueError(f"Register {reg.name} can only be one of the main, float and vector register files")
 
 					self._register_banks[name] = reg
 					ret_decls.append(reg)
