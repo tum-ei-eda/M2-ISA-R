@@ -3,11 +3,13 @@ import pickle
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 from m2isar import M2Error, M2NameError, M2TypeError, M2UnsupportedError, M2ValueError
 from m2isar.backends.etiss import writer as etiss_writer
 from m2isar.backends.spike.plugin import Unsupported
+from m2isar.diagnostics import M2ValidationError, M2WarningError
 from m2isar.backends.disass.asm_formatter import AsmFormatter
 from m2isar.backends.etiss.virtualstruct_utils import process_gdb_xml_descr_args
 from m2isar.frontends.coredsl2.parser import main as parse
@@ -49,7 +51,7 @@ class M2ErrorTest(unittest.TestCase):
         self.assert_parse_fails(
             'Core C { architectural_state { register unsigned<32> X[32] [[is_main_reg]]; }\n'
             'instructions { I { encoding: 32\'b0; behavior: { X[0] = "abc"; } } } }',
-            "Unsupported literal 'abc'")
+            "Unsupported literal 'abc' of type STR<3> in behavior @ ")
 
     def test_model_files(self):
         path = self.directory / 'other.m2isarmodel'
@@ -96,6 +98,20 @@ class M2ErrorTest(unittest.TestCase):
         with mock.patch('sys.argv', ['etiss_writer', str(model)]), \
                 self.assertRaisesRegex(M2UnsupportedError, 'does not support fixed-point types.*register Q'):
             etiss_writer.setup()
+
+    def test_line_info(self):
+        line_info = SimpleNamespace(file_path='a.core_desc', start_line_no=3)
+        error = M2ValueError('bad value', line_info=line_info)
+        self.assertIs(error.line_info, line_info)
+        self.assertEqual(str(error), 'bad value @ a.core_desc:3')
+        self.assertEqual(error.args, ('bad value',))
+        self.assertEqual(str(M2NameError('unknown')), 'unknown')
+        self.assertIsNone(M2TypeError('no location').line_info)
+        self.assertEqual(str(M2ValidationError('bad', 'InvalidOperationType', line_info)),
+                         'bad [com.minres.coredsl.InvalidOperationType] @ a.core_desc:3')
+        warning = M2WarningError('shift [-Wshift-overflow]', 'shift-overflow', line_info)
+        self.assertEqual(str(warning), 'shift [-Wshift-overflow] @ a.core_desc:3')
+        self.assertIsInstance(warning, RuntimeError)
 
 
 if __name__ == '__main__':

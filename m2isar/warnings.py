@@ -139,9 +139,7 @@ class WarningsManager:
 			msg += f" [-W{name}]"
 		if name in WARNING_ISSUES:
 			msg += f" [com.minres.coredsl.{WARNING_ISSUES[name]}]"
-		if line_info is not None:
-			line_info_str = f"{line_info.file_path}:{line_info.start_line_no}"
-			msg += f" @ {line_info_str}"
-		log_f(msg)
+		warning = M2WarningError(msg, name, line_info)
+		log_f(str(warning))
 		if is_err:
-			raise M2WarningError(msg, name, line_info)
+			raise warning

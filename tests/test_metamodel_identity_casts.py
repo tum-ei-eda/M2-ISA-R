@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from types import SimpleNamespace
 
 import test_semantic_parity as oracle
 from test_metamodel_casts import INT, cast, model
@@ -50,6 +51,18 @@ class MetamodelIdentityCastNativeTest(unittest.TestCase):
         with self.assertLogs('validate_behav', level='WARNING') as logs:
             validate_behav(saved, policy)
         self.assertEqual(sum('com.minres.coredsl.IdentityCast' in line for line in logs.output), 1)
+
+    def test_promoted_warning_beside_an_error_is_located_once(self):
+        policy = WarningsInfo(enabled={'identity-cast'}, as_error={'identity-cast'})
+        function = arch.Function('g', {}, type_info.PrimitiveType(type_info.TypeKind.INT, 32), [], None, extern=True)
+        child = behav.FunctionCall(function, [behav.Literal(1)])
+        child.ty = INT
+        expr = cast(child, None)
+        expr.line_info = SimpleNamespace(file_path='a.core_desc', start_line_no=3)
+        with self.assertLogs('validate_behav', level='WARNING'), self.assertRaises(M2ValidationError) as caught:
+            ValidateBehavVisitor().generate(expr, ValidatorContext(policy))
+        self.assertEqual(str(caught.exception.related_diagnostics[-1]),
+                         'Identity cast does nothing [-Widentity-cast] [com.minres.coredsl.IdentityCast] @ a.core_desc:3')
 
     def test_promotion_and_existing_child_error(self):
         policy = WarningsInfo(enabled={'identity-cast'}, as_error={'identity-cast'})
