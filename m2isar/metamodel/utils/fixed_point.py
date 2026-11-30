@@ -136,7 +136,7 @@ def _behavior_uses_fixed(node) -> bool:
 	return any(_behavior_uses_fixed(value) for value in vars(node).values())
 
 
-def fixed_point_uses(core: arch.CoreDef) -> "list[str]":
+def fixed_point_uses(core: "arch.CoreDef") -> "list[str]":
 	"""Names of the core's registers, functions, instructions and always blocks that use a fixed-point type."""
 	uses = [f"register {name}" for name, reg in core.register_banks.items() if is_fixed(reg.ty)]
 	for name, function in core.functions.items():

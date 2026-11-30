@@ -18,7 +18,6 @@ from ... import M2ValueError
 from ...diagnostics import M2ValidationError
 from .constant_expressions import BINARY, cast_integer
 from ...metamodel import arch, behav, type_info
-from ...metamodel.utils import fixed_point
 from ...metamodel.utils.ExprVisitor import ExprVisitor
 from functools import singledispatchmethod
 
@@ -63,6 +62,7 @@ class ExprInterpreterVisitor(ExprVisitor):
 		"""The exact value of a cast to a fixed-point type: a literal converts by value and
 		must fit exactly (rounding and saturation of constants are not evaluated); any
 		other integer operand is reinterpreted as the target's stored bits."""
+		from ...metamodel.utils import fixed_point  # not at module level: arch imports this module
 		target = fixed_point.fixed_format(type_info.FixedType(expr.fixed_type.kind,
 			arch.get_const_or_val(expr.fixed_type.size), arch.get_const_or_val(expr.fixed_type.int_bits)))
 		if target is None:
