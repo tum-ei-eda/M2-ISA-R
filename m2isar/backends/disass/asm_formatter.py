@@ -111,8 +111,9 @@ class AsmFormatter(Formatter):
 		return self.eval_(ast.parse(expr, mode='eval').body, args, kwargs)
 
 	def eval_(self, node, args, kwargs):
-		if isinstance(node, ast.Num): # <number>
-			return node.n
+		if (isinstance(node, ast.Constant) and isinstance(node.value, (int, float, complex))
+				and not isinstance(node.value, bool)): # <number>
+			return node.value
 		elif isinstance(node, ast.Name): # <name>
 			return super().get_value(node.id, args, kwargs)
 		elif isinstance(node, ast.BinOp): # <left> <operator> <right>
