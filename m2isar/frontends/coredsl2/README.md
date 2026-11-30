@@ -108,7 +108,9 @@ The validator classes use a `Dsl` prefix so they don't clash with the metamodel 
 Structs and unions exist in both views. In the metamodel, `StructType` and `UnionType` store each field's type, bit size and bit offset. Lowering of composite member access is not implemented yet.
 
 ### Fixed-point types
-Beyond CoreDSL 2, the frontend accepts binary fixed-point types spelled like Catapult's `ac_fixed<W, I, S, Q, O>`, with the same defaults:
+Beyond CoreDSL 2, the frontend accepts binary fixed-point types spelled like Catapult's `ac_fixed<W, I, S, Q, O>`, with the same defaults. The modes, defaults and result widths follow the Algorithmic C datatypes: see the [reference manual](https://github.com/hlslibs/ac_types/blob/master/pdfdocs/ac_datatypes_ref.pdf) and [`ac_fixed.h`](https://github.com/hlslibs/ac_types/blob/master/include/ac_fixed.h) in [hlslibs/ac_types](https://github.com/hlslibs/ac_types).
+
+For example:
 
 ```
 fixed<16, 4> x;                          // 16 bits, 4 of them in front of the binary point; signed, AC_TRN, AC_WRAP

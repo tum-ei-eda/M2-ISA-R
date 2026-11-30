@@ -22,6 +22,13 @@ from ...metamodel.utils.ExprVisitor import ExprVisitor
 from functools import singledispatchmethod
 
 
+def _integer(value):
+	"""``value`` if it is an integer; fixed-point constants only evaluate as (negated) literals."""
+	if isinstance(value, Fraction):
+		raise M2ValueError("fixed-point constants cannot be combined in constant expressions")
+	return value
+
+
 class ExprInterpreterVisitor(ExprVisitor):
 	"""Visitor for evaluating parse-time constant expressions."""
 
@@ -173,10 +180,3 @@ class ExprInterpreterVisitor(ExprVisitor):
 				raise M2ValueError(str(exc)) from exc
 		raise M2ValidationError(f"prefix operator {expr.op.value} is not allowed in constant expression",
 			'InvalidConstantExpressionNode', expr.line_info)
-
-
-def _integer(value):
-	"""``value`` if it is an integer; fixed-point constants only evaluate as (negated) literals."""
-	if isinstance(value, Fraction):
-		raise M2ValueError("fixed-point constants cannot be combined in constant expressions")
-	return value

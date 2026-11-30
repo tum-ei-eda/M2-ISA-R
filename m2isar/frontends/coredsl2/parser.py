@@ -40,7 +40,10 @@ def try_eval_bool(operation, parameters: "dict[str, arch.Parameter]", memories: 
 
 
 def resolve_type_sizes(ty):
-	"""Replace the parameter-dependent sizes of a register (bank), register alias or return type by their values."""
+	"""Replace the parameter-dependent sizes of a register (bank), register alias or return type by their values.
+
+	The pointer type of a reference alias (``unsigned<32>& S0 = X[8]``) is left as declared.
+	"""
 	if isinstance(ty, type_info.ArrayType):
 		ty.length = arch.get_const_or_val(ty.length)
 		ty = ty.element_type
@@ -49,12 +52,7 @@ def resolve_type_sizes(ty):
 		if isinstance(ty, type_info.FixedType):
 			ty.int_bits = arch.get_const_or_val(ty.int_bits)
 	else:
-		assert(isinstance(ty, type_info.PointerType)) # TODO: PointerType handlind looks like cancer!!!!
-		pass
-		# if isinstance(ty.ty, type_info.ArrayType):
-		# 	ty.size = arch.get_const_or_val(ty.ty.element_type.size)
-		# else:
-		# 	ty.size = arch.get_const_or_val(ty.ty.size)
+		assert isinstance(ty, type_info.PointerType), f"unexpected register type {ty}"
 
 
 def main(argv=None):
