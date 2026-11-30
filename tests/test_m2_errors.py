@@ -75,6 +75,8 @@ class M2ErrorTest(unittest.TestCase):
             AsmFormatter().format('{name(rd, rd)}', rd=1)
         with self.assertRaisesRegex(M2NameError, 'Unknown function foo'):
             AsmFormatter().format('{foo(rd)}', rd=1)
+        with self.assertRaisesRegex(M2NameError, r'Unknown function name\(rd\)\(\)'):
+            AsmFormatter().format('{name(rd)(rd)}', rd=1)
 
     def test_gdb_mapping_arguments(self):
         with self.assertRaisesRegex(M2ValueError, 'expected core:path'):

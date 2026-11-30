@@ -123,14 +123,15 @@ class AsmFormatter(Formatter):
 		elif isinstance(node, ast.UnaryOp): # <operator> <operand> e.g., -1
 			return operators[type(node.op)](self.eval_(node.operand, args, kwargs))
 		elif isinstance(node, ast.Call):
-			if node.func.id == "name":
+			function = node.func.id if isinstance(node.func, ast.Name) else ast.unparse(node.func)
+			if function == "name":
 				if len(node.args) != 1:
 					raise M2TypeError(f"name() in an assembly string takes one argument, not {len(node.args)}")
 				return NAMES[self.eval_(node.args[0], args, kwargs)]
-			if node.func.id == "fname":
+			if function == "fname":
 				if len(node.args) != 1:
 					raise M2TypeError(f"fname() in an assembly string takes one argument, not {len(node.args)}")
 				return FNAMES[self.eval_(node.args[0], args, kwargs)]
-			raise M2NameError(f"Unknown function {node.func.id}() in an assembly string")
+			raise M2NameError(f"Unknown function {function}() in an assembly string")
 		else:
 			raise TypeError(node)

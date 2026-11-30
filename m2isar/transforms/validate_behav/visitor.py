@@ -370,7 +370,7 @@ class ValidateBehavVisitor(ExprVisitor):
             if expr.right.ty is None:
                 context.emit_warning("Missing infered RHS binop type.", "incomplete-type-info", logger=logger, line_info=expr.right.line_info)
             if expr.left.ty is None or expr.right.ty is None:
-                raise M2TypeError(f"Cannot check operator {op.value}: an operand type was not inferred", line_info=expr.line_info)
+                raise M2TypeError(f"Cannot check operator {op.value}: an operand type was not inferred", line_info=getattr(expr, 'line_info', None))
             if op.value in ["|", "&", "^"] and expr.left.ty.size != expr.right.ty.size:
                 context.emit_warning("Bitwise operations with differently size operands are discouraged.", "bit-op-missmatch", logger=logger, line_info=expr.line_info)
             if op.value in ["<<", ">>", ">>>"] and expr.right.ty.kind == type_info.TypeKind.INT:
@@ -519,7 +519,7 @@ class ValidateBehavVisitor(ExprVisitor):
         if value.ty is None:
             context.emit_warning("Missing infered assignment expr type.", "incomplete-type-info", logger=logger, line_info=value.line_info)
         if expr.target.ty is None or value.ty is None:
-            raise M2TypeError(f"Cannot check an assignment whose types were not inferred", line_info=expr.line_info)
+            raise M2TypeError(f"Cannot check an assignment whose types were not inferred", line_info=getattr(expr, 'line_info', None))
         if isinstance(expr.target.ty, type_info.ArrayType) or isinstance(value.ty, type_info.ArrayType):
             target = self._known_type_name(expr.target.ty)
             source = self._known_type_name(value.ty)
@@ -528,7 +528,7 @@ class ValidateBehavVisitor(ExprVisitor):
                                         'InvalidAssignmentType', expr.line_info)
             return
         if not isinstance(expr.target.ty, (type_info.PrimitiveType, type_info.FixedType)):
-            raise M2TypeError(f"Cannot assign to a target of type {expr.target.ty}", line_info=expr.line_info)
+            raise M2TypeError(f"Cannot assign to a target of type {expr.target.ty}", line_info=getattr(expr, 'line_info', None))
         self._validate_scalar_conversion(expr.target.ty, value, context, expr.line_info)
         if not emit_width_warnings:
             return  # Preserve collected semantic errors ahead of fatal warnings.

@@ -239,7 +239,7 @@ class Variable(Symbol):
     ):
         element = ty.element_type if isinstance(ty, type_info.ArrayType) else ty
         if not isinstance(element, (type_info.PrimitiveType, type_info.FixedType)) or not element.kind.is_scalar:
-            raise M2TypeError(f"Unsupported type {ty} of variable {name}; only scalars and 1-D arrays of scalars are")
+            raise M2TypeError(f"Unsupported type {ty} of variable {name}; only scalars and 1-D arrays of scalars are supported")
 
         self.value = value
         self.children = children
