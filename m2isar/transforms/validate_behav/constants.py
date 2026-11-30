@@ -27,6 +27,8 @@ def constant_value(node, active=frozenset(), on_error=None, *, allow_casts=False
     if isinstance(node, behav.Group):
         return constant_value(node.expr, active, on_error, allow_casts=allow_casts)
     if allow_casts and isinstance(node, behav.TypeConv):
+        if node.fixed_type is not None or isinstance(getattr(node.expr, 'ty', None), type_info.FixedType):
+            return None  # integer constants only; a fixed-point cast is no integer cast
         value = constant_value(node.expr, active, on_error, allow_casts=allow_casts)
         if value is None or value is INDETERMINATE:
             return value

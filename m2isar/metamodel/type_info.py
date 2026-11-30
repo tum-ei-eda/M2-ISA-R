@@ -133,8 +133,10 @@ class FixedType:
 
     ``int_bits`` may be negative or exceed ``size``, which places the binary point
     outside the stored bits. ``q_mode`` and ``o_mode`` say how a value converted into
-    this type (assigned, initialized or cast) is rounded and kept in range; the
-    results of arithmetic operations use the defaults AC_TRN and AC_WRAP, as in ac_fixed.
+    this type (assigned, initialized, or cast from a fixed-point type or a literal) is
+    rounded and kept in range; the results of arithmetic operations use the defaults
+    AC_TRN and AC_WRAP, as in ac_fixed. A cast from an integer reinterprets its bits
+    instead (see :class:`~m2isar.metamodel.behav.TypeConv`).
 
     This is the type stored in the model. The arithmetic rules work on resolved
     :class:`~m2isar.metamodel.utils.fixed_point.FixedFormat` values instead, which

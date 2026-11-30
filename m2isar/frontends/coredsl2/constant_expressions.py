@@ -55,6 +55,20 @@ def fixed_literal(text):
     return value, width, width - (value.denominator.bit_length() - 1)
 
 
+def literal_operand(ctx):
+    """Whether ``ctx`` is a literal, possibly parenthesized or signed (``3``, ``-0.5``, ``(1)``).
+
+    A cast of such an operand converts the value even between integer and fixed point.
+    """
+    if isinstance(ctx, P.Primary_expressionContext):
+        return literal_operand(ctx.primary())
+    if isinstance(ctx, P.Parens_expressionContext):
+        return literal_operand(ctx.expr)
+    if isinstance(ctx, P.Prefix_expressionContext) and ctx.prefix.text in ('-', '+'):
+        return literal_operand(ctx.right)
+    return isinstance(ctx, P.Constant_expressionContext)
+
+
 def cast_integer(value, width, signed):
     """Apply a fixed-width integer cast using two's-complement representation."""
     if value >= 0 and value.bit_length() <= width - int(signed):

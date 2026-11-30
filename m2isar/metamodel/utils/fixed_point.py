@@ -100,6 +100,21 @@ def fixed_holds_value(fmt: FixedFormat, value) -> bool:
 	return 0 <= scaled.numerator < (1 << fmt.width)
 
 
+def reinterprets(source_type, target_type) -> bool:
+	"""Whether a cast from ``source_type`` to ``target_type`` reinterprets the bits.
+
+	A cast between an integer and a fixed-point type moves the stored bits unchanged
+	(``(fixed<16, 1>)x`` reads the bits of ``x`` as Q15; ``(unsigned<16>)q`` gives the
+	bits of ``q``), and the two widths must be equal. A cast between two fixed-point
+	types converts the value by the target's modes, and so does any cast of a literal
+	operand (see :attr:`~m2isar.metamodel.behav.TypeConv.literal_operand`).
+	"""
+	def integer(ty):
+		return isinstance(ty, type_info.PrimitiveType) and ty.kind.is_int
+	return (isinstance(source_type, type_info.FixedType) and integer(target_type)
+		or integer(source_type) and isinstance(target_type, type_info.FixedType))
+
+
 def is_fixed(ty) -> bool:
 	"""Whether ``ty`` is, or is an array of or pointer to, a fixed-point type."""
 	while isinstance(ty, (type_info.ArrayType, type_info.PointerType)):

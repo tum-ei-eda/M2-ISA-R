@@ -717,6 +717,12 @@ class ValidateBehavVisitor(ExprVisitor):
                         and not (_scalar(source_type) and _scalar(target_type))):
                     raise M2ValidationError(f'Cannot cast from {source_name} to {target_name}',
                                             'InvalidCast', expr.line_info)
+                if (expr.reinterpret and source_name is not None and target_name is not None
+                        and fixed_point.fixed_format(source_type).width != fixed_point.fixed_format(target_type).width):
+                    raise M2ValidationError(
+                        f'Cannot reinterpret {source_name} as {target_name}: the widths differ '
+                        f'({fixed_point.fixed_format(source_type).width} vs. '
+                        f'{fixed_point.fixed_format(target_type).width} bits)', 'InvalidCast', expr.line_info)
         except M2ValidationError as error:
             errors.append(error)
         if (not getattr(context, 'source_validated', False)

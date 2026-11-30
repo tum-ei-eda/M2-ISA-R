@@ -50,7 +50,7 @@ VALID = [
     'void f(fixed<8, 1> a) { fixed<8, 1> s = a >> 1; s = a << 2; }',
     'void f(fixed<8, 1> a, signed<8> i) { bool b = a < 0.5 && a != i; if (a) {} }',
     'void f(fixed<8, 1> a, bool c) { fixed<9, 2> t = c ? a : 1.0; }',
-    'void f(fixed<8, 1> a) { signed<4> i = (signed<4>)a; unsigned<8> bits = a[7:0]; unsigned<1> bit = a[7]; }',
+    'void f(fixed<8, 1> a) { signed<8> i = (signed<8>)a; unsigned<8> bits = a[7:0]; unsigned<1> bit = a[7]; }',
     'void f(fixed<16, 4> a, unsigned<16> bits) { a[15:0] = bits; a = (fixed<16, 4>)bits; }',
     'void f(fixed<24, 8> acc, fixed<16, 8> p) { acc += p; acc -= p; acc *= p; acc >>= 2; }',
     'fixed<16, 8> f(fixed<8, 4> a) { return a; }',
@@ -58,6 +58,11 @@ VALID = [
     'void f() { fixed<16, 4, true, AC_RND_CONV, AC_SAT> x = 0; fixed<8, 1, false, AC_RND> y = 0.5; fixed<8, 4, 1> z = 1; }',
     'void f(fixed<16, 4> a) { fixed<8, 2, true, AC_RND, AC_SAT> s = (fixed<8, 2, true, AC_RND, AC_SAT>)a; }',
     'void f(fixed<8, 1, true, AC_RND, AC_SAT_SYM> a) { fixed<8, 1> b = a; a = b; }',
+    # casts between integer and fixed point reinterpret the bits, at equal widths
+    'void f(unsigned<32> w) { fixed<16, 1> lo = (fixed<16, 1>)w[15:0]; fixed<16, 1> hi = (fixed<16, 1>)w[31:16]; '
+    'unsigned<32> r = (unsigned<32>)(fixed<32, 2, true, AC_RND, AC_SAT>)(lo * hi); }',
+    # literal operands convert the value, whatever their width
+    'void f() { fixed<16, 4> a = (fixed<16, 4>)3; fixed<16, 4> b = (fixed<16, 4>)-1; fixed<16, 4> c = (fixed<16, 4>)(2); }',
 ]
 
 # (function body, issue)
@@ -80,6 +85,9 @@ INVALID = [
     ('void f() { fixed<16, 4, true, AC_ROUND> x = 0; }', 'InvalidFixedPointType'),
     ('void f() { fixed<16, 4, true, AC_RND, AC_TRN> x = 0; }', 'InvalidFixedPointType'),
     ('void f() { fixed<16, 4, 2> x = 0; }', 'InvalidFixedPointType'),
+    ('void f(unsigned<32> x) { fixed<16, 1> q = (fixed<16, 1>)x; }', 'InvalidCast'),
+    ('void f(fixed<8, 1> a) { signed<4> i = (signed<4>)a; }', 'InvalidCast'),
+    ('void f(unsigned<8> x) { fixed<16, 1> q = (fixed<16, 1>)(x + 1); }', 'InvalidCast'),
 ]
 
 MODEL = '''
@@ -100,12 +108,11 @@ Core FX {
             behavior: {
                 fixed<32, 13> acc = bias;
                 for (int i = 0; i < 4; i++) {
-                    fixed<16, 4> elem;
-                    elem[15:0] = X[rs1][15:0];
+                    fixed<16, 4> elem = (fixed<16, 4>)X[rs1][15:0];
                     acc += elem * weight_q[i];
                 }
                 fixed<33, 13> half = acc * 0.5;
-                X[rd] = (unsigned<32>)(signed<32>)(acc - 0.25);
+                X[rd] = (unsigned<32>)(fixed<32, 13>)(acc - 0.25);
             }
         }
     }
@@ -227,11 +234,10 @@ class FixedPointModelTest(unittest.TestCase):
         literals = {node.value: str(node.ty) for node in nodes(operation)
                     if isinstance(node, behav.Literal) and isinstance(node.ty, type_info.FixedType)}
         self.assertEqual(literals, {Fraction(1, 2): 'UFIXED<1,0>', Fraction(1, 4): 'UFIXED<1,-1>'})
-        slices = [node for node in nodes(operation) if isinstance(node, behav.SliceOperation)
-                  and isinstance(node.expr.ty, type_info.FixedType)]
-        self.assertEqual([str(node.ty) for node in slices], ['UINT<16>'])
+        casts = [(str(node.ty), node.reinterpret) for node in nodes(operation) if isinstance(node, behav.TypeConv)]
+        self.assertEqual(casts, [('FIXED<16,4>', True), ('UINT<32>', True), ('FIXED<32,13>', False)])
 
-    def test_value_conversion_carries_the_target_type(self):
+    def test_cast_carries_the_target_type(self):
         model = self.build('Core C { functions { fixed<16, 4, true, AC_RND, AC_SAT> f(unsigned<16> x) '
                            '{ return (fixed<16, 4, true, AC_RND, AC_SAT>)x; } } }', '--validate')
         function = model.cores['C'].functions['f']
@@ -240,6 +246,26 @@ class FixedPointModelTest(unittest.TestCase):
         self.assertEqual((conversion.data_type, conversion.size), (TypeKind.FIXED, 16))
         self.assertEqual(str(conversion.fixed_type), 'FIXED<16,4,AC_RND,AC_SAT>')
         self.assertEqual(str(conversion.ty), 'FIXED<16,4,AC_RND,AC_SAT>')
+        self.assertTrue(conversion.reinterpret)
+
+    def test_which_casts_reinterpret(self):
+        model = self.build('Core C { functions { void f(unsigned<8> x, fixed<8, 1> q) { '
+                           'fixed<8, 1> a = (fixed<8, 1>)x; unsigned<8> b = (unsigned<8>)q; '
+                           'fixed<8, 4> c = (fixed<8, 4>)q; fixed<16, 4> d = (fixed<16, 4>)3; '
+                           'fixed<16, 4> e = (fixed<16, 4>)(-1); fixed<8, 1> g = (fixed<8, 1>)0.5; } } }', '--validate')
+        casts = [(str(node.ty), node.literal_operand, node.reinterpret)
+                 for node in nodes(model.cores['C'].functions['f'].operation) if isinstance(node, behav.TypeConv)]
+        self.assertEqual(casts, [('FIXED<8,1>', False, True), ('UINT<8>', False, True), ('FIXED<8,4>', False, False),
+                                 ('FIXED<16,4>', True, False), ('FIXED<16,4>', True, False),
+                                 ('FIXED<8,1>', True, False)])
+
+    def test_constant_casts(self):
+        model = self.build('Core C { architectural_state { unsigned<8> B = 64; '
+                           'register fixed<8, 1> half = (fixed<8, 1>)B; '
+                           'register fixed<16, 4> three = (fixed<16, 4>)3; } }', '--validate')
+        registers = model.cores['C'].register_banks
+        self.assertEqual(registers['half']._initval, {None: Fraction(1, 2)})  # bits 64 read as Q7: 64/128
+        self.assertEqual(registers['three']._initval, {None: Fraction(3)})  # a literal converts by value
 
     def test_operation_results_use_default_modes(self):
         model = self.build('Core C { functions { void f(fixed<8, 1, true, AC_RND, AC_SAT> a, signed<4> i) '
@@ -254,6 +280,8 @@ class FixedPointModelTest(unittest.TestCase):
             ('void f(fixed<8, 1> a) { signed<8> x = a; }', 'InvalidAssignmentType'),
             ('void f(fixed<8, 1> a) { fixed<8, 1> x = (signed)a; }', 'InvalidCast'),
             ('void f(fixed<8, 1> a) { a++; }', 'InvalidOperationType'),
+            ('void f(unsigned<32> x) { fixed<16, 1> q = (fixed<16, 1>)x; }', 'InvalidCast'),
+            ('void f(fixed<8, 1> a) { signed<4> i = (signed<4>)a; }', 'InvalidCast'),
         ]:
             with self.subTest(body=body):
                 model = self.build('Core C { functions { ' + body + ' } }')

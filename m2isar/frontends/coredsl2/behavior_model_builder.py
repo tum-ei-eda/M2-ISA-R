@@ -550,7 +550,9 @@ class BehaviorModelBuilder(CoreDSL2Visitor):
 			kind = type_info.TypeKind.INT if sign else type_info.TypeKind.UINT
 			size = None
 
-		return behav.TypeConv(kind, size, expr, line_info(ctx), fixed_type=fixed_type)
+		from .constant_expressions import literal_operand
+		return behav.TypeConv(kind, size, expr, line_info(ctx), fixed_type=fixed_type,
+			literal_operand=literal_operand(ctx.right))
 
 	def visitType_specifier(self, ctx: CoreDSL2Parser.Type_specifierContext):
 		"""Generate a generic type specifier."""

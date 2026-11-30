@@ -486,6 +486,8 @@ class InferTypesMutator(ExprMutator):
             # Keep non-integer operands traversable for standalone InvalidCast
             # diagnostics; they do not acquire an invented integer type.
             expr.ty = deepcopy(operand_type)
+        expr.reinterpret = (expr.size is not None and not expr.literal_operand
+                            and fixed_point.reinterprets(operand_type, expr.ty))
         if operand_type is None and expr.size is None:
             context.emit_warning("Type conv needs inferred type.", "infer-type", logger=logger, line_info=expr.expr.line_info)
         return expr

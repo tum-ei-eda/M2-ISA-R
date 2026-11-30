@@ -10,7 +10,7 @@ from dataclasses import dataclass
 
 from ...warnings import WarningsManager
 from ...diagnostics import M2ValidationError
-from .constant_expressions import constant_value, fixed_literal, integer_literal
+from .constant_expressions import constant_value, fixed_literal, integer_literal, literal_operand
 from .utils import fixed_point_type
 from .parser_gen import CoreDSL2Parser as P, CoreDSL2Visitor
 from .source_types import (UNKNOWN, VOID, BOOL, DslType, integer, fixed, from_format, array, address, enum, composite,
@@ -1092,6 +1092,10 @@ class SemanticValidator(CoreDSL2Visitor, WarningsManager, ScopeStack):
             target_error = target_size is None or target_size < 0
             if not source_error and not target_error and not (source.numeric and result.numeric):
                 errors.add(ctx, 'InvalidCast', f'Cannot cast from {source} to {result}')
+            elif (not source_error and not target_error and source.fixed != result.fixed
+                    and not literal_operand(ctx.right) and source.width != result.width):
+                errors.add(ctx, 'InvalidCast', f'Cannot reinterpret {source} as {result}: '
+                           f'the widths differ ({source.width} vs. {result.width} bits)')
         elif source_error:
             # Release signedness casts propagate the operand's error type.
             result = source

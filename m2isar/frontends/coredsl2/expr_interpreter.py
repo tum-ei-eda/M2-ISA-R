@@ -18,6 +18,7 @@ from ... import M2ValueError
 from ...diagnostics import M2ValidationError
 from .constant_expressions import BINARY, cast_integer
 from ...metamodel import arch, behav, type_info
+from ...metamodel.utils import fixed_point
 from ...metamodel.utils.ExprVisitor import ExprVisitor
 from functools import singledispatchmethod
 
@@ -41,6 +42,8 @@ class ExprInterpreterVisitor(ExprVisitor):
 
 	@generate.register
 	def _(self, expr: behav.TypeConv, context):
+		if expr.fixed_type is not None:
+			return self._fixed_cast(expr, self.generate(expr.expr, context))
 		value = _integer(self.generate(expr.expr, context))
 		width = arch.get_const_or_val(expr.size)
 		if width is None:
@@ -54,6 +57,22 @@ class ExprInterpreterVisitor(ExprVisitor):
 			return cast_integer(value, width, expr.data_type == type_info.TypeKind.INT)
 		except ValueError as exc:
 			raise M2ValueError(str(exc)) from exc
+
+	@staticmethod
+	def _fixed_cast(expr: behav.TypeConv, value):
+		"""The exact value of a cast to a fixed-point type: a literal converts by value and
+		must fit exactly (rounding and saturation of constants are not evaluated); any
+		other integer operand is reinterpreted as the target's stored bits."""
+		target = fixed_point.fixed_format(type_info.FixedType(expr.fixed_type.kind,
+			arch.get_const_or_val(expr.fixed_type.size), arch.get_const_or_val(expr.fixed_type.int_bits)))
+		if target is None:
+			raise M2ValueError("fixed-point cast width must be a constant")
+		if expr.literal_operand:
+			if not fixed_point.fixed_holds_value(target, value):
+				raise M2ValueError(f"constant {value} is not exactly representable in {expr.fixed_type}")
+			return Fraction(value)
+		bits = cast_integer(_integer(value), target.width, target.signed)
+		return Fraction(bits) * Fraction(2) ** -target.frac_bits
 
 	@generate.register
 	def _(self, expr: behav.NamedReference, context):
