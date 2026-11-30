@@ -278,7 +278,11 @@ class CDSLWriterVisitor(ExprVisitor):
         writer.write("(")
         # Preserve the declared cast, including signedness-only casts. Nested
         # conversions need not retain an inferred type after simplification.
-        writer.write_type(type_info.PrimitiveType(expr.data_type, expr.size))
+        # A fixed-point cast carries its full target type, modes included.
+        if expr.fixed_type is not None:
+            writer.write_type(expr.fixed_type)
+        else:
+            writer.write_type(type_info.PrimitiveType(expr.data_type, expr.size))
         writer.write(")")
         self.generate_grouped(expr.expr, writer)
 

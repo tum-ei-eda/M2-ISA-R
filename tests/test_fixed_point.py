@@ -5,6 +5,8 @@ from fractions import Fraction
 from pathlib import Path
 
 import test_source_validator as helpers
+from m2isar.backends.coredsl2.utils import fixed_type_str, value_str
+from m2isar.backends.coredsl2.writer import gen_cdsl_code
 from m2isar.diagnostics import M2ValidationError
 from m2isar.frontends.coredsl2.constant_expressions import fixed_literal
 from m2isar.frontends.coredsl2.parser import main as parse
@@ -279,6 +281,49 @@ class FixedPointModelTest(unittest.TestCase):
                           'instruction DENSEFX'])
         plain = self.build('Core C { architectural_state { register unsigned<32> X[32]; } }')
         self.assertEqual(fixed_point_uses(plain.cores['C']), [])
+
+    def test_coredsl_writer_round_trip(self):
+        model = self.build(MODEL, '--validate')
+        text = gen_cdsl_code(model, with_includes=False)
+        for line in ('register fixed<8, 1> weight_q[4] = {0.5, -0.25, -1.0, 0};',
+                     'register fixed<12, 4, true, AC_RND, AC_SAT> scale = 1.5;',
+                     'register fixed<8, 0, false> gain[2];',
+                     'fixed<9, 2> mac(fixed<8, 1> a, fixed<8, 1> b)'):
+            self.assertIn(line, text)
+        again = self.build(text, '--validate')
+        first, second = model.cores['FX'], again.cores['FX']
+        for name, register in first.register_banks.items():
+            self.assertEqual(str(second.register_banks[name].ty), str(register.ty))
+            self.assertEqual(second.register_banks[name]._initval, register._initval)
+        self.assertEqual(str(second.functions['mac'].ty.return_type), 'FIXED<9,2>')
+
+        def fixed_nodes(core):  # Group left out: the writer parenthesizes every operand
+            operation = next(iter(core.instructions.values())).operation
+            return sorted((type(node).__name__, str(node.ty), str(getattr(node, 'value', '')))
+                          for node in nodes(operation)
+                          if isinstance(node.ty, type_info.FixedType) and not isinstance(node, behav.Group))
+        self.assertEqual(fixed_nodes(second), fixed_nodes(first))
+
+    def test_coredsl_writer_keeps_conversion_modes(self):
+        source = ('Core C { functions { fixed<16, 4, true, AC_RND, AC_SAT> f(unsigned<16> x) '
+                  '{ return (fixed<16, 4, true, AC_RND, AC_SAT>)x; } } }')
+        text = gen_cdsl_code(self.build(source, '--validate'), with_includes=False)
+        self.assertIn('(fixed<16, 4, true, AC_RND, AC_SAT>)', text)
+        conversion = next(node for node in nodes(self.build(text, '--validate').cores['C'].functions['f'].operation)
+                          if isinstance(node, behav.TypeConv))
+        self.assertEqual(str(conversion.fixed_type), 'FIXED<16,4,AC_RND,AC_SAT>')
+
+    def test_coredsl_writer_strings(self):
+        for value, text in [(Fraction(-3, 4), '-0.75'), (Fraction(2), '2.0'), (Fraction(5, 2), '2.5'),
+                            (Fraction(1, 1024), '0.0009765625'), (7, '7')]:
+            self.assertEqual(value_str(value), text)
+        for ty, text in [(fixed(TypeKind.FIXED, 16, 4), 'fixed<16, 4>'),
+                         (fixed(TypeKind.UFIXED, 8, -2), 'fixed<8, -2, false>'),
+                         (type_info.FixedType(TypeKind.FIXED, 12, 4, type_info.QuantizationMode.AC_RND),
+                          'fixed<12, 4, true, AC_RND>'),
+                         (type_info.FixedType(TypeKind.UFIXED, 8, 0, type_info.QuantizationMode.AC_TRN,
+                                              type_info.OverflowMode.AC_SAT), 'fixed<8, 0, false, AC_TRN, AC_SAT>')]:
+            self.assertEqual(fixed_type_str(ty), text)
 
 
 if __name__ == '__main__':
