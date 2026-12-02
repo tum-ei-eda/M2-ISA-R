@@ -361,6 +361,17 @@ class FixedPointModelTest(unittest.TestCase):
         self.assertIn('void f(fixed<8, 1> a)', text)
         self.build(text, '--validate')
 
+    def test_coredsl_writer_keeps_reinterpreting_casts(self):
+        # K is folded into the literal 16384; written bare, the cast would read back as converting it
+        source = ('Core C { architectural_state { unsigned<16> K = 16384; } functions { '
+                  'fixed<16, 1> f() { return (fixed<16, 1>)K; } } }')
+        text = gen_cdsl_code(self.build(source, '--validate'), with_includes=False)
+        self.assertIn('(fixed<16, 1>)((unsigned<16>)(16384))', text)
+        cast = next(node for node in nodes(self.build(text, '--validate').cores['C'].functions['f'].operation)
+                    if isinstance(node, behav.TypeConv))
+        self.assertTrue(cast.reinterpret)
+        self.assertFalse(cast.literal_operand)
+
     def test_coredsl_writer_strings(self):
         for value, text in [(Fraction(-3, 4), '-0.75'), (Fraction(2), '2.0'), (Fraction(5, 2), '2.5'),
                             (Fraction(1, 1024), '0.0009765625'), (7, '7')]:

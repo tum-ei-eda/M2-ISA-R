@@ -21,6 +21,18 @@ logger = logging.getLogger("coredsl2_writer")
 # pylint: disable=unused-argument
 
 
+def _reads_as_literal(node) -> bool:
+    """Whether ``node`` reads back as a literal operand: a literal, possibly
+    parenthesized or signed (see ``constant_expressions.literal_operand``)."""
+    while True:
+        if isinstance(node, behav.Group):
+            node = node.expr
+        elif isinstance(node, behav.UnaryOperation) and node.op.value in ("-", "+") and not node.postfix:
+            node = node.right
+        else:
+            return isinstance(node, behav.Literal)
+
+
 class CDSLWriterVisitor(ExprVisitor):
     """Visitor to validate a metamodel."""
 
@@ -284,7 +296,16 @@ class CDSLWriterVisitor(ExprVisitor):
         else:
             writer.write_type(type_info.PrimitiveType(expr.data_type, expr.size))
         writer.write(")")
-        self.generate_grouped(expr.expr, writer)
+        if expr.reinterpret and _reads_as_literal(expr.expr):
+            # The source operand wasn't a literal (a parameter or a folded expression):
+            # cast it to its own type, so the cast still reads back as a reinterpretation.
+            writer.write("((")
+            writer.write_type(expr.expr.ty)
+            writer.write(")")
+            self.generate_grouped(expr.expr, writer)
+            writer.write(")")
+        else:
+            self.generate_grouped(expr.expr, writer)
 
     @generate.register
     def _(self, expr: behav.Callable, writer):
