@@ -17,7 +17,7 @@ from m2isar.metamodel import arch, behav, type_info
 from m2isar.metamodel.utils import fixed_point
 from ...diagnostics import M2ValidationError, M2WarningError
 from ...metamodel.utils.ExprVisitor import ExprVisitor
-from .constants import constant_value, holds_value, INDETERMINATE, range_size
+from .constants import constant_value, fixed_literal_value, holds_value, INDETERMINATE, range_size
 
 logger = logging.getLogger("validate_behav")
 
@@ -324,6 +324,8 @@ class ValidateBehavVisitor(ExprVisitor):
                     value = constant_value(value_node, allow_casts=getattr(context, 'architectural_initializer', False))
                 except ZeroDivisionError:
                     raise M2ValidationError('Division by zero', 'DivisionByZero', value_node.line_info)
+                if value is None and isinstance(target_type, type_info.FixedType):
+                    value = fixed_literal_value(value_node)
                 known = value is not None and value is not INDETERMINATE
                 allowed = known and (target_integer and holds_value(target_type, value)
                                      or isinstance(target_type, type_info.FixedType)
@@ -463,7 +465,7 @@ class ValidateBehavVisitor(ExprVisitor):
                 self.generate(element, context)
             except M2ValidationError as error:
                 errors.append(error)
-            if isinstance(ty, type_info.PrimitiveType):
+            if isinstance(ty, (type_info.PrimitiveType, type_info.FixedType)):
                 try:
                     self._validate_scalar_conversion(ty, element, context, element.line_info or expr.line_info)
                 except M2ValidationError as error:
@@ -527,6 +529,8 @@ class ValidateBehavVisitor(ExprVisitor):
                                         'InvalidAssignmentType', expr.line_info)
             return
         assert isinstance(expr.target.ty, (type_info.PrimitiveType, type_info.FixedType))
+        if getattr(expr, 'compound_operator', None) and isinstance(expr.target.ty, type_info.FixedType):
+            return  # The operator's result is converted by the target's modes, not the operand.
         self._validate_scalar_conversion(expr.target.ty, value, context, expr.line_info)
         if not emit_width_warnings:
             return  # Preserve collected semantic errors ahead of fatal warnings.

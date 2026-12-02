@@ -42,7 +42,7 @@ def value_str(value) -> str:
 def fixed_type_str(ty: FixedType) -> str:
     """``fixed<W, I, S, Q, O>``, trailing arguments left out where they are the defaults
     (signed, AC_TRN, AC_WRAP)."""
-    args = [str(arch.get_const_or_val(ty.size)), str(ty.int_bits),
+    args = [str(arch.get_const_or_val(ty.size)), str(arch.get_const_or_val(ty.int_bits)),
             "true" if ty.signed else "false", ty.q_mode.name, ty.o_mode.name]
     defaults = [None, None, "true", QuantizationMode.AC_TRN.name, OverflowMode.AC_WRAP.name]
     while len(args) > 2 and args[-1] == defaults[len(args) - 1]:
