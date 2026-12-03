@@ -1,5 +1,7 @@
 """Invalid input, models and arguments raise M2 errors, not AssertionError."""
 import pickle
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -33,14 +35,50 @@ class M2ErrorTest(unittest.TestCase):
             self.parse(source)
         self.assertIn(message, '\n'.join(logs.output))
 
+    def assert_cli_fails(self, module, source, message):
+        path = self.directory / 'test.core_desc'
+        path.write_text(source)
+        result = subprocess.run(
+            [sys.executable, '-m', module, str(path)],
+            capture_output=True, text=True, timeout=30,
+        )
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn(message, result.stderr)
+        self.assertNotIn('Traceback', result.stderr)
+
     def test_missing_import(self):
-        with self.assertRaisesRegex(M2NameError, 'missing.core_desc not found'):
-            self.parse('import "missing.core_desc"\nCore C { }')
+        for module in ('m2isar.frontends.coredsl2.parser', 'm2isar.frontends.coredsl2_set.parser'):
+            with self.subTest(module=module):
+                self.assert_cli_fails(
+                    module, 'import "missing.core_desc"\nCore C { }',
+                    'missing.core_desc not found',
+                )
 
     def test_enable_takes_one_expression(self):
-        with self.assertRaisesRegex(M2ValueError, r'\[\[enable\]\] of instruction I takes one expression'):
-            self.parse('InstructionSet S { instructions { I [[enable(1, 2)]] { encoding: 32\'b0; behavior: {} } } }\n'
-                       'Core C provides S { }')
+        source = ('InstructionSet S { instructions { I [[enable(1, 2)]] '
+                  '{ encoding: 32\'b0; behavior: {} } } }\nCore C provides S { }')
+        for module in ('m2isar.frontends.coredsl2.parser', 'm2isar.frontends.coredsl2_set.parser'):
+            with self.subTest(module=module):
+                self.assert_cli_fails(
+                    module, source,
+                    '[[enable]] of instruction I takes one expression',
+                )
+
+    def test_duplicate_unencoded_instruction(self):
+        sources = {
+            'm2isar.frontends.coredsl2.parser':
+                'Core C { instructions { I { encoding: auto; behavior: {} } '
+                'I { encoding: auto; behavior: {} } } }',
+            'm2isar.frontends.coredsl2_set.parser':
+                'InstructionSet S { instructions { I { encoding: auto; behavior: {} } '
+                'I { encoding: auto; behavior: {} } } }',
+        }
+        for module, source in sources.items():
+            with self.subTest(module=module):
+                self.assert_cli_fails(
+                    module, source,
+                    'Instruction I without encoding is defined twice',
+                )
 
     def test_conflicting_register_file_attributes(self):
         self.assert_parse_fails(
