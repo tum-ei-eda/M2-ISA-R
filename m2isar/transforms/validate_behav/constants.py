@@ -1,5 +1,6 @@
 """Pure evaluation of the release's integer constant subset in model nodes."""
 import operator
+from fractions import Fraction
 
 from ...metamodel import arch, behav, type_info
 from ...frontends.coredsl2.constant_expressions import cast_integer
@@ -79,6 +80,20 @@ def constant_value(node, active=frozenset(), on_error=None, *, allow_casts=False
             return None
         shift = -right if op == '>>' else right
         return left << shift if shift >= 0 else left >> -shift
+    return None
+
+
+def fixed_literal_value(node):
+    """The exact value of a fixed-point literal, possibly parenthesized or signed
+    (``0.75``, ``-1.0``, ``(-0.5)``), None for anything else. Fixed-point arithmetic is
+    not evaluated, so only what the source spells out as a constant counts."""
+    if isinstance(node, behav.Group):
+        return fixed_literal_value(node.expr)
+    if isinstance(node, behav.UnaryOperation) and node.op.value in ('-', '+'):
+        value = fixed_literal_value(node.right)
+        return -value if value is not None and node.op.value == '-' else value
+    if isinstance(node, behav.Literal) and isinstance(node.ty, type_info.FixedType):
+        return Fraction(node.value)
     return None
 
 

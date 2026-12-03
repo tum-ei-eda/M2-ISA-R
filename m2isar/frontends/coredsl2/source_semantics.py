@@ -1195,8 +1195,10 @@ class SemanticValidator(CoreDSL2Visitor, WarningsManager, ScopeStack):
             source = self.recover_expression_type(ctx.right, errors)
             with errors.collect():
                 self.assignment_target(ctx.left)
-            with errors.collect():
-                self.check_conversion(ctx.right, source, target, 'InvalidAssignmentType')
+            if ctx.bop.text == '=' or not target.fixed:
+                # A fixed-point target converts the operator's result by its modes, not the operand.
+                with errors.collect():
+                    self.check_conversion(ctx.right, source, target, 'InvalidAssignmentType')
             if ctx.bop.text != '=' and not self.partial and not self.compound_combinable(ctx.bop.text[:-1], source, target):
                 errors.add(ctx, 'InvalidOperationType',
                            f'Cannot combine {source} and {target} with the {ctx.bop.text[0]} operator')

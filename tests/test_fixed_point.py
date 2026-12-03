@@ -63,6 +63,10 @@ VALID = [
     'unsigned<32> r = (unsigned<32>)(fixed<32, 2, true, AC_RND, AC_SAT>)(lo * hi); }',
     # literal operands convert the value, whatever their width
     'void f() { fixed<16, 4> a = (fixed<16, 4>)3; fixed<16, 4> b = (fixed<16, 4>)-1; fixed<16, 4> c = (fixed<16, 4>)(2); }',
+    # signed fixed-point constants, -1.0 being the least value of fixed<8, 1>
+    'void f() { fixed<8, 1> x = -1.0; fixed<8, 1> y = (-0.5); fixed<8, 1> a[2] = {-1.0, 0.5}; }',
+    # a compound assignment converts the operator's result by the target's modes; the operand need not fit
+    'void f(fixed<8, 1> q, fixed<4, 1> r) { q += 1; q -= 0.75; q *= r; q /= 2; q <<= 3; q >>= 2; }',
 ]
 
 # (function body, issue)
@@ -74,11 +78,14 @@ INVALID = [
     ('void f(fixed<8, 1> a) { fixed<8, 1> x = a << a; }', 'InvalidOperationType'),
     ('void f(fixed<8, 1> a) { fixed<8, 1> x = (signed)a; }', 'InvalidCast'),
     ('void f(fixed<8, 1> a) { a <<= a; }', 'InvalidOperationType'),
+    ('void f(fixed<8, 1> a) { a <<= 0.5; }', 'InvalidOperationType'),
     ('void f(fixed<8, 1> a, fixed<8, 1> b) { a = a + b; }', 'InvalidAssignmentType'),
     ('void f(fixed<16, 4> a) { fixed<16, 8> x = a; }', 'InvalidAssignmentType'),
     ('void f(fixed<8, 1> a) { fixed<8, 1, false> x = a; }', 'InvalidAssignmentType'),
     ('void f(fixed<8, 1> a) { signed<8> x = a; }', 'InvalidAssignmentType'),
     ('void f() { fixed<8, 1> x = 1.0; }', 'InvalidAssignmentType'),
+    ('void f() { fixed<8, 1> x = -2.0; }', 'InvalidAssignmentType'),
+    ('void f() { fixed<8, 1> a[2] = {1.0, 0}; }', 'InvalidAssignmentType'),
     ('void f() { fixed<8, 4> x = 0.1; }', 'InvalidFixedPointLiteral'),
     ('void f() { fixed<8, 4> x = 0.5f; }', 'InvalidFixedPointLiteral'),
     ('void f() { fixed<0, 0> x = 0; }', 'InvalidIntegerTypeSize'),
@@ -282,6 +289,8 @@ class FixedPointModelTest(unittest.TestCase):
             ('void f(fixed<8, 1> a) { a++; }', 'InvalidOperationType'),
             ('void f(unsigned<32> x) { fixed<16, 1> q = (fixed<16, 1>)x; }', 'InvalidCast'),
             ('void f(fixed<8, 1> a) { signed<4> i = (signed<4>)a; }', 'InvalidCast'),
+            ('void f() { fixed<8, 1> x = -2.0; }', 'InvalidAssignmentType'),
+            ('void f() { fixed<8, 1> a[2] = {1.0, 0}; }', 'InvalidAssignmentType'),
         ]:
             with self.subTest(body=body):
                 model = self.build('Core C { functions { ' + body + ' } }')
@@ -340,6 +349,28 @@ class FixedPointModelTest(unittest.TestCase):
         conversion = next(node for node in nodes(self.build(text, '--validate').cores['C'].functions['f'].operation)
                           if isinstance(node, behav.TypeConv))
         self.assertEqual(str(conversion.fixed_type), 'FIXED<16,4,AC_RND,AC_SAT>')
+
+    def test_parameterized_function_signature(self):
+        source = ('Core C { architectural_state { unsigned int I = 1; } '
+                  'functions { void f(fixed<8, I> a) { fixed<16, 2> y = a * a; } } }')
+        model = self.build(source, '--validate')
+        product = next(node for node in nodes(model.cores['C'].functions['f'].operation)
+                       if isinstance(node, behav.BinaryOperation))
+        self.assertEqual(str(product.ty), 'FIXED<16,2>')
+        text = gen_cdsl_code(model, with_includes=False)
+        self.assertIn('void f(fixed<8, 1> a)', text)
+        self.build(text, '--validate')
+
+    def test_coredsl_writer_keeps_reinterpreting_casts(self):
+        # K is folded into the literal 16384; written bare, the cast would read back as converting it
+        source = ('Core C { architectural_state { unsigned<16> K = 16384; } functions { '
+                  'fixed<16, 1> f() { return (fixed<16, 1>)K; } } }')
+        text = gen_cdsl_code(self.build(source, '--validate'), with_includes=False)
+        self.assertIn('(fixed<16, 1>)((unsigned<16>)(16384))', text)
+        cast = next(node for node in nodes(self.build(text, '--validate').cores['C'].functions['f'].operation)
+                    if isinstance(node, behav.TypeConv))
+        self.assertTrue(cast.reinterpret)
+        self.assertFalse(cast.literal_operand)
 
     def test_coredsl_writer_strings(self):
         for value, text in [(Fraction(-3, 4), '-0.75'), (Fraction(2), '2.0'), (Fraction(5, 2), '2.5'),

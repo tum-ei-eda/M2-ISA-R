@@ -48,12 +48,18 @@ def fixed_format(ty) -> Union[FixedFormat, None]:
 	"""The fixed-point view of a scalar type with resolved sizes, None for anything else.
 
 	An integer of width W reads as a fixed-point number with W integer bits,
-	as ac_fixed treats an ac_int<W, S> operand.
+	as ac_fixed treats an ac_int<W, S> operand. Sizes given by an ISA parameter
+	(``fixed<8, I>`` in a function signature) are read through the parameter's value.
 	"""
-	if isinstance(ty, type_info.FixedType) and isinstance(ty.size, int) and isinstance(ty.int_bits, int):
-		return FixedFormat(ty.size, ty.int_bits, ty.signed)
-	if isinstance(ty, type_info.PrimitiveType) and ty.kind.is_int and isinstance(ty.size, int):
-		return FixedFormat(ty.size, ty.size, ty.kind == type_info.TypeKind.INT)
+	if isinstance(ty, type_info.FixedType):
+		width, int_bits = arch.get_const_or_val(ty.size), arch.get_const_or_val(ty.int_bits)
+		if isinstance(width, int) and isinstance(int_bits, int):
+			return FixedFormat(width, int_bits, ty.signed)
+		return None
+	if isinstance(ty, type_info.PrimitiveType) and ty.kind.is_int:
+		width = arch.get_const_or_val(ty.size)
+		if isinstance(width, int):
+			return FixedFormat(width, width, ty.kind == type_info.TypeKind.INT)
 	return None
 
 
