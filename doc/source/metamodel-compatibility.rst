@@ -56,6 +56,30 @@ history.
   breaking change from version 4: v4 consumers must not interpret v5 loop
   objects using the old ``Loop`` layout or assume that init/updates have
   already been expanded into surrounding statements.
+* **Version 6:** Added binary fixed-point types, modeled on Algorithmic C's
+  ``ac_fixed<W, I, S, Q, O>``:
+
+  * ``type_info.FixedType`` (``kind``, ``size``, ``int_bits``, ``q_mode``,
+    ``o_mode``) with the new ``TypeKind`` members ``FIXED`` and ``UFIXED`` and
+    the ``QuantizationMode`` and ``OverflowMode`` enums. It can appear as the
+    type of variables, registers, register banks, function parameters, function
+    returns, literals and casts, and as the element type of arrays.
+  * ``Literal`` values may be a ``fractions.Fraction``: an exact decimal
+    constant such as ``0.75``, typed as a ``FixedType``.
+  * ``TypeConv`` gained ``fixed_type`` (the full target type of a cast to fixed
+    point), ``literal_operand`` and ``reinterpret``. A cast between an integer
+    and a fixed-point type reinterprets the bits (``reinterpret`` is set);
+    every other cast to fixed point converts the value.
+  * ``FunctionType`` gained ``fixed_type`` and a ``return_type`` property.
+  * The constructors of ``Memory``, ``RegisterBank``, ``Register`` and
+    ``Function`` take the declared element or return type instead of a kind
+    and size.
+
+  Version 5 consumers must not read a version 6 model: they do not know the
+  fixed-point kinds, and could take a ``Fraction`` literal for an integer or a
+  reinterpreting cast for a value conversion. Backends that do not support
+  fixed point reject models that use it (ETISS raises an error; Spike skips
+  the affected instructions).
 
 Loop transforms
 ---------------

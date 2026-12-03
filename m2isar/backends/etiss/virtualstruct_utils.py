@@ -221,7 +221,7 @@ def get_virtualstruct_regs(mapping: dict,
 		**({"FloatRegField": [range(0, arch.get_const_or_val(float_reg.ty.length) )]} if float_reg is not None else {}),
 		# **({"VectorRegField": [range(0, vector_reg.range.length)]} if vector_reg is not None else {}),
 		**({"VectorRegField": [range(0, 32)]} if vector_reg is not None else {}),
-		**({"CSRField": list(sorted(aliased_csrs)) if aliased_csrs_only else [range(0, csr_reg.range.length)]} if csr_reg is not None else {}),
+		**({"CSRField": list(sorted(aliased_csrs)) if aliased_csrs_only else [range(0, arch.get_const_or_val(csr_reg.ty.length))]} if csr_reg is not None else {}),
 		"pcField": [None]
 	}
 	virtualstruct_regs = defaultdict(list)
