@@ -17,6 +17,8 @@ from enum import Enum, auto
 from typing import Any, Union
 import logging
 
+from .. import M2TypeError
+
 logger = logging.getLogger("type_info_logger")
 
 
@@ -145,7 +147,8 @@ class FixedType:
 
     def __init__(self, kind: TypeKind, size: int, int_bits: int,
                  q_mode: QuantizationMode = QuantizationMode.AC_TRN, o_mode: OverflowMode = OverflowMode.AC_WRAP):
-        assert kind.is_fixed
+        if not kind.is_fixed:
+            raise M2TypeError(f"FixedType needs kind FIXED or UFIXED, not {kind}")
         self.kind = kind
         self.size = size
         self.int_bits = int_bits

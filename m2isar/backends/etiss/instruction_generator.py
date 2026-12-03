@@ -13,6 +13,7 @@ import logging
 from mako.template import Template
 
 from ...metamodel import arch, behav, type_info, attribute_info
+from ... import M2UnsupportedError
 from . import BlockEndType, instruction_utils
 from .instruction_transform import InstructionTransformVisitor
 from .instruction_utils import actual_size
@@ -27,7 +28,8 @@ def generate_arg_str(arg: arch.FnParam):
 		arg_size = actual_size(arg.ty.size)
 		full_type = f"{arg_type}{arg_size}"
 	else:
-		assert isinstance(arg.ty, type_info.PointerType) and  isinstance(arg.ty.ty, type_info.PrimitiveType)
+		if not (isinstance(arg.ty, type_info.PointerType) and isinstance(arg.ty.ty, type_info.PrimitiveType)):
+			raise M2UnsupportedError(f"ETISS does not support parameter {arg.name} of type {arg.ty}")
 		if arg.ty.ty.kind == type_info.TypeKind.VOID:
 			full_type = "void*"
 		else:

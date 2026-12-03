@@ -27,6 +27,7 @@ from copy import deepcopy
 
 from m2isar.metamodel import arch, behav, type_info
 from m2isar.metamodel.utils import fixed_point
+from ... import M2TypeError, M2UnsupportedError
 from ...diagnostics import M2ValidationError
 from ...metamodel.utils.ExprMutator import ExprMutator
 from ..validate_behav.constants import range_size
@@ -212,7 +213,8 @@ class InferTypesMutator(ExprMutator):
                 line_info=expr.expr.line_info,
             )
             return expr
-        assert isinstance(expr.expr.ty, (type_info.PrimitiveType, type_info.FixedType))
+        if not isinstance(expr.expr.ty, (type_info.PrimitiveType, type_info.FixedType)):
+            raise M2TypeError(f"Cannot slice a value of type {expr.expr.ty}", line_info=getattr(expr, 'line_info', None))
         ty = expr.expr.ty
         if isinstance(ty, type_info.FixedType):
             # Bit slices read the stored bits of a fixed-point value as an unsigned integer.
@@ -234,7 +236,7 @@ class InferTypesMutator(ExprMutator):
             else:  # Array Slice
                 ty_.length = arch.get_const_or_val(width)
         else:
-            raise f"Type Slicing not supported for type {ty_}"
+            raise M2TypeError(f"Cannot slice a value of type {ty_}", line_info=getattr(expr, 'line_info', None))
 
         expr.ty = ty_
         return expr
@@ -261,8 +263,8 @@ class InferTypesMutator(ExprMutator):
     @generate.register
     def _(self, expr: behav.Literal, context):
         # type inference
-        assert expr.ty.size is not None
-        assert expr.ty.kind.is_int or expr.ty.kind.is_fixed
+        if expr.ty.size is None or not (expr.ty.kind.is_int or expr.ty.kind.is_fixed):
+            raise M2TypeError(f"Unsupported literal {expr.value!r} of type {expr.ty} in behavior", line_info=getattr(expr, 'line_info', None))
 
         expr.ty = deepcopy(expr.ty)
         return expr
@@ -273,8 +275,8 @@ class InferTypesMutator(ExprMutator):
         if getattr(expr, 'initializer_elements', None) is not None:
             expr.initializer_elements = [self.generate(element, context) for element in expr.initializer_elements]
         # type inference
-        assert expr.ty.length is not None
-        assert expr.ty.element_type.kind.is_int or expr.ty.element_type.kind.is_fixed
+        if expr.ty.length is None or not (expr.ty.element_type.kind.is_int or expr.ty.element_type.kind.is_fixed):
+            raise M2TypeError(f"Unsupported array initializer of type {expr.ty}", line_info=getattr(expr, 'line_info', None))
 
         expr.ty = type_info.ArrayType(expr.ty.element_type, expr.ty.length)
         return expr
@@ -282,13 +284,11 @@ class InferTypesMutator(ExprMutator):
     @generate.register
     def _(self, expr: behav.VarDefinition, context):
         # type inference
-        assert isinstance(expr.var.ty, (type_info.PrimitiveType, type_info.FixedType, type_info.ArrayType))
-        if isinstance(expr.var.ty, type_info.ArrayType):
-            assert expr.var.ty.element_type.size is not None
-            assert expr.var.ty.element_type.kind.is_int or expr.var.ty.element_type.kind.is_fixed
-        else:
-            assert expr.var.ty.size is not None
-            assert expr.var.ty.kind.is_int or expr.var.ty.kind.is_fixed
+        ty = expr.var.ty
+        element = ty.element_type if isinstance(ty, type_info.ArrayType) else ty
+        if (not isinstance(element, (type_info.PrimitiveType, type_info.FixedType)) or element.size is None
+                or not (element.kind.is_int or element.kind.is_fixed)):
+            raise M2TypeError(f"Unsupported type {ty} of variable {expr.var.name}", line_info=getattr(expr, 'line_info', None))
         expr.ty = expr.var.ty
         return expr
 
@@ -402,7 +402,8 @@ class InferTypesMutator(ExprMutator):
             assert reference.ty.kind.is_int
             expr.ty = reference.ty
         elif isinstance(reference, (arch.Variable, arch.Memory, arch.RegisterBank, arch.Register)):
-            assert isinstance(reference.ty, (type_info.PrimitiveType, type_info.FixedType, type_info.ArrayType))
+            if not isinstance(reference.ty, (type_info.PrimitiveType, type_info.FixedType, type_info.ArrayType)):
+                raise M2TypeError(f"Unsupported type {reference.ty} of {reference.name}", line_info=getattr(expr, 'line_info', None))
             # Constant-time calculation of sizes
             if isinstance(reference.ty, (type_info.PrimitiveType, type_info.FixedType)):
                 reference.ty.size = arch.get_const_or_val(reference.ty.size)
@@ -410,7 +411,8 @@ class InferTypesMutator(ExprMutator):
                 reference.ty.length = arch.get_const_or_val(reference.ty.length)
             expr.ty = reference.ty
         elif isinstance(reference, arch.Alias):  # propagate type from aliased mem or reg bank
-            assert reference.length == 1
+            if reference.length != 1:
+                raise M2UnsupportedError(f"Type inference needs an index on alias {reference.name} of {reference.length} elements", line_info=getattr(expr, 'line_info', None))
             if isinstance(reference.parent, (arch.Memory, arch.RegisterBank, arch.Variable)):
                 # expr.ty = self.generate(behav.NamedReference(reference.parent), context)
                 assert isinstance(reference.ty, type_info.PointerType)
@@ -420,7 +422,7 @@ class InferTypesMutator(ExprMutator):
                 expr.ty = reference.parent.ty
                 assert expr.ty is not None
             else:
-                raise NotImplementedError(
+                raise M2UnsupportedError(
                     f"Alias parent type {type(reference.parent)} not supported for type inference"
                 )
         elif isinstance(reference, arch.Intrinsic):
@@ -432,7 +434,7 @@ class InferTypesMutator(ExprMutator):
         elif isinstance(reference, arch.FnParam):
             expr.ty = reference.ty
         else:
-            assert False, "Unhandled reference"
+            raise M2UnsupportedError(f"Reference to {type(reference).__name__} {reference.name} not supported for type inference")
 
         return expr
 
@@ -440,8 +442,9 @@ class InferTypesMutator(ExprMutator):
     def _(self, expr: behav.IndexedReference, context):
         expr.index = self.generate(expr.index, context)
 
-        assert isinstance(expr.reference, (arch.Memory, arch.RegisterBank, arch.Variable))
-        assert isinstance(expr.reference.ty, type_info.ArrayType)
+        if (not isinstance(expr.reference, (arch.Memory, arch.RegisterBank, arch.Variable))
+                or not isinstance(expr.reference.ty, type_info.ArrayType)):
+            raise M2TypeError(f"Cannot index {expr.reference.name} of type {expr.reference.ty}", line_info=getattr(expr, 'line_info', None))
         # expr.reference = self.generate(behav.NamedReference(expr.reference), context)
 
         if expr.right is not None:
@@ -498,7 +501,8 @@ class InferTypesMutator(ExprMutator):
             if expr.ref_or_name.ty.kind == type_info.TypeKind.VOID:
                 expr.ty = type_info.PrimitiveType(type_info.TypeKind.VOID, 0)
             else:
-                assert expr.ref_or_name.ty.kind.is_int or expr.ref_or_name.ty.kind.is_fixed
+                if not (expr.ref_or_name.ty.kind.is_int or expr.ref_or_name.ty.kind.is_fixed):
+                    raise M2TypeError(f"Unsupported return type {expr.ref_or_name.ty} of function {expr.ref_or_name.name}", line_info=getattr(expr, 'line_info', None))
                 expr.ty = expr.ref_or_name.ty.return_type
                 expr.ty.size = arch.get_const_or_val(expr.ref_or_name.ty.size)
         expr.args = [self.generate(stmt, context) for stmt in expr.args]
@@ -541,7 +545,8 @@ def helper_expr_size(sub_expr: behav.BaseNode):
         return helper_expr_size(expr)
     elif type(sub_expr) == behav.BinaryOperation:
         expr = sub_expr
-        assert isinstance(expr.left, behav.NamedReference)
+        if not isinstance(expr.left, behav.NamedReference):
+            raise M2TypeError(f"A memory access range must start at a named reference", line_info=getattr(expr, 'line_info', None))
 
         if expr.op.value == "+":
             if type(expr.right) == behav.Literal:
@@ -551,9 +556,9 @@ def helper_expr_size(sub_expr: behav.BaseNode):
             if type(expr.right) == behav.Literal:
                 return -1 * int(expr.right.value)
         else:
-            raise (f"Not supported Operation value Type {expr.op.value} within mem access range")
+            raise M2UnsupportedError(f"Operator {expr.op.value} is not supported in a memory access range", line_info=getattr(expr, 'line_info', None))
 
     elif type(sub_expr) == behav.NamedReference:
         return 0
     else:
-        raise (f"Not supported expr Type {type(sub_expr)} within mem access range")
+        raise M2UnsupportedError(f"{type(sub_expr).__name__} is not supported in a memory access range", line_info=getattr(sub_expr, 'line_info', None))

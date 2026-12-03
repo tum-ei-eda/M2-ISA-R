@@ -16,6 +16,8 @@ import re
 import ast
 import operator as op
 
+from ... import M2NameError, M2TypeError
+
 operators = {ast.Add: op.add, ast.Sub: op.sub, ast.Mult: op.mul,
 			 ast.Div: op.truediv, ast.Pow: op.pow, ast.BitXor: op.xor,
 			 ast.USub: op.neg}
@@ -111,8 +113,9 @@ class AsmFormatter(Formatter):
 		return self.eval_(ast.parse(expr, mode='eval').body, args, kwargs)
 
 	def eval_(self, node, args, kwargs):
-		if isinstance(node, ast.Num): # <number>
-			return node.n
+		if (isinstance(node, ast.Constant) and isinstance(node.value, (int, float, complex))
+				and not isinstance(node.value, bool)): # <number>
+			return node.value
 		elif isinstance(node, ast.Name): # <name>
 			return super().get_value(node.id, args, kwargs)
 		elif isinstance(node, ast.BinOp): # <left> <operator> <right>
@@ -120,12 +123,15 @@ class AsmFormatter(Formatter):
 		elif isinstance(node, ast.UnaryOp): # <operator> <operand> e.g., -1
 			return operators[type(node.op)](self.eval_(node.operand, args, kwargs))
 		elif isinstance(node, ast.Call):
-			if node.func.id == "name":
-				assert len(node.args) == 1
+			function = node.func.id if isinstance(node.func, ast.Name) else ast.unparse(node.func)
+			if function == "name":
+				if len(node.args) != 1:
+					raise M2TypeError(f"name() in an assembly string takes one argument, not {len(node.args)}")
 				return NAMES[self.eval_(node.args[0], args, kwargs)]
-			if node.func.id == "fname":
-				assert len(node.args) == 1
+			if function == "fname":
+				if len(node.args) != 1:
+					raise M2TypeError(f"fname() in an assembly string takes one argument, not {len(node.args)}")
 				return FNAMES[self.eval_(node.args[0], args, kwargs)]
-			assert False
+			raise M2NameError(f"Unknown function {function}() in an assembly string")
 		else:
 			raise TypeError(node)

@@ -15,6 +15,7 @@ from functools import singledispatchmethod
 
 from m2isar.metamodel import arch, behav, type_info
 from m2isar.metamodel.utils import fixed_point
+from ... import M2TypeError
 from ...diagnostics import M2ValidationError, M2WarningError
 from ...metamodel.utils.ExprVisitor import ExprVisitor
 from .constants import constant_value, fixed_literal_value, holds_value, INDETERMINATE, range_size
@@ -370,8 +371,8 @@ class ValidateBehavVisitor(ExprVisitor):
                 context.emit_warning("Missing infered LHS binop type.", "incomplete-type-info", logger=logger, line_info=expr.left.line_info)
             if expr.right.ty is None:
                 context.emit_warning("Missing infered RHS binop type.", "incomplete-type-info", logger=logger, line_info=expr.right.line_info)
-            assert expr.left.ty is not None
-            assert expr.right.ty is not None
+            if expr.left.ty is None or expr.right.ty is None:
+                raise M2TypeError(f"Cannot check operator {op.value}: an operand type was not inferred", line_info=getattr(expr, 'line_info', None))
             if op.value in ["|", "&", "^"] and expr.left.ty.size != expr.right.ty.size:
                 context.emit_warning("Bitwise operations with differently size operands are discouraged.", "bit-op-missmatch", logger=logger, line_info=expr.line_info)
             if op.value in ["<<", ">>", ">>>"] and expr.right.ty.kind == type_info.TypeKind.INT:
@@ -519,8 +520,8 @@ class ValidateBehavVisitor(ExprVisitor):
             context.emit_warning("Missing infered assignment target type.", "incomplete-type-info", logger=logger, line_info=expr.target.line_info)
         if value.ty is None:
             context.emit_warning("Missing infered assignment expr type.", "incomplete-type-info", logger=logger, line_info=value.line_info)
-        assert expr.target.ty is not None
-        assert value.ty is not None
+        if expr.target.ty is None or value.ty is None:
+            raise M2TypeError(f"Cannot check an assignment whose types were not inferred", line_info=getattr(expr, 'line_info', None))
         if isinstance(expr.target.ty, type_info.ArrayType) or isinstance(value.ty, type_info.ArrayType):
             target = self._known_type_name(expr.target.ty)
             source = self._known_type_name(value.ty)
@@ -528,7 +529,8 @@ class ValidateBehavVisitor(ExprVisitor):
                 raise M2ValidationError(f'Cannot implicitly convert {source} to {target}',
                                         'InvalidAssignmentType', expr.line_info)
             return
-        assert isinstance(expr.target.ty, (type_info.PrimitiveType, type_info.FixedType))
+        if not isinstance(expr.target.ty, (type_info.PrimitiveType, type_info.FixedType)):
+            raise M2TypeError(f"Cannot assign to a target of type {expr.target.ty}", line_info=getattr(expr, 'line_info', None))
         if getattr(expr, 'compound_operator', None) and isinstance(expr.target.ty, type_info.FixedType):
             return  # The operator's result is converted by the target's modes, not the operand.
         self._validate_scalar_conversion(expr.target.ty, value, context, expr.line_info)
@@ -733,13 +735,13 @@ class ValidateBehavVisitor(ExprVisitor):
                 and not self._has_invalid_type(expr.expr)
                 and source_name is not None
                 and source_name == self._known_type_name(target_type)):
+            message = 'Identity cast does nothing'
             try:
-                context.emit_warning('Identity cast does nothing', 'identity-cast',
-                                     logger=logger, line_info=expr.line_info)
+                context.emit_warning(message, 'identity-cast', logger=logger, line_info=expr.line_info)
             except M2WarningError as warning:
                 if not errors:
                     raise
-                errors.append(M2ValidationError(str(warning), 'IdentityCast', expr.line_info))
+                errors.append(M2ValidationError(f'{message} [-W{warning.warning_name}]', 'IdentityCast', expr.line_info))
         if errors:
             errors[0].related_diagnostics.extend(errors[1:])
             raise errors[0]

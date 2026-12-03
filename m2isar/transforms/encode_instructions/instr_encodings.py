@@ -10,6 +10,7 @@ This could be changed in the future by adding a function which adds unused opcod
 
 from typing import Dict, List, Union, Optional, Tuple
 
+from ... import M2UnsupportedError
 from ...metamodel import arch, type_info
 from .operands import Operand, get_immediates_with_name, get_register_names
 
@@ -132,9 +133,9 @@ def get_mm_encoding(in_operands: Dict[str, Operand], out_operands) -> List[Union
     # input("!!!")
 
     if imm_count > 3:
-        raise NotImplementedError("Currently instructions with more than three immediates are not supported!")
+        raise M2UnsupportedError("Currently instructions with more than three immediates are not supported!")
     if in_reg_count > 3:
-        raise NotImplementedError("No format available with more than 3 Register sources!")
+        raise M2UnsupportedError("No format available with more than 3 Register sources!")
     # if len(out_register_names) > 1:
     #     raise NotImplementedError("Multiple output registers not supported!")
     # assert len(in_register_names) + len(out_register_names) == reg_count
@@ -162,7 +163,7 @@ def get_mm_encoding(in_operands: Dict[str, Operand], out_operands) -> List[Union
             imm_name, immediate = immediates[0]
             if in_reg_count == 2:
                 # S-Format: imm[11:5] | rs2 | rs1 | funct3 | imm[4:0] | opcode
-                raise NotImplementedError("Branch RR")
+                raise M2UnsupportedError("Branch RR")
             elif in_reg_count == 1:
                 if immediate.width <= 5:
                     update_imm_width(immediate, 5)
@@ -187,7 +188,7 @@ def get_mm_encoding(in_operands: Dict[str, Operand], out_operands) -> List[Union
             larger_imm_name, larger_immediate = immediates[1]
             print("larger_imm_name", larger_imm_name)
             if larger_immediate.width <= 5:
-                raise NotImplementedError("Branch RII <=5 <=5")
+                raise M2UnsupportedError("Branch RII <=5 <=5")
             elif larger_immediate.width <= 12:
                 print("1!")
                 update_imm_width(larger_immediate, 12)
@@ -416,7 +417,7 @@ def get_mm_encoding(in_operands: Dict[str, Operand], out_operands) -> List[Union
                     arch.BitVal(7, opcode),
                 ]
 
-    raise NotImplementedError("Unknown instruction format!")
+    raise M2UnsupportedError("Unknown instruction format!")
 
 
 def get_cdsl_encoding(operands: Dict[str, Operand]) -> str:

@@ -3,13 +3,14 @@
 import logging
 import re
 import copy
+from ... import M2UnsupportedError
 from ...metamodel import arch, behav
 from ...metamodel.type_info import ArrayType, TypeKind
 
 logger = logging.getLogger(__name__)
 
 
-class Unsupported(ValueError):
+class Unsupported(M2UnsupportedError):
     """The model cannot be translated faithfully by this backend."""
 
 

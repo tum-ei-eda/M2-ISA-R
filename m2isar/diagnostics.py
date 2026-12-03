@@ -6,11 +6,8 @@ class M2ValidationError(M2Error):
     def __init__(self, message, issue, line_info=None):
         self.issue_code = (issue if issue.startswith('org.eclipse.') else
                            'com.minres.coredsl.' + issue)
-        self.line_info = line_info
         self.related_diagnostics = []
-        location = '' if line_info is None else (
-            f' @ {line_info.file_path}:{line_info.start_line_no}')
-        super().__init__(f'{message} [{self.issue_code}]{location}')
+        super().__init__(f'{message} [{self.issue_code}]', line_info=line_info)
 
     def __str__(self):
         return '\n'.join([super().__str__(), *(str(item) for item in self.related_diagnostics)])
@@ -42,11 +39,10 @@ WARNING_ISSUES = {
 }
 
 
-class M2WarningError(RuntimeError, M2Error):
+class M2WarningError(M2Error, RuntimeError):
     """A promoted warning, catchable as both a legacy RuntimeError and M2Error."""
     def __init__(self, message, name, line_info=None):
         self.warning_name = name
-        self.line_info = line_info
         issue = WARNING_ISSUES.get(name)
         self.issue_code = None if issue is None else 'com.minres.coredsl.' + issue
-        super().__init__(message)
+        super().__init__(message, line_info=line_info)

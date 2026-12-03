@@ -15,27 +15,44 @@
   CoreDSL 2 ISA models.
 """
 
-__version__ = "0.1.6"
+__version__ = "0.1.7"
 
 from collections.abc import Iterable
 
 class M2Error(Exception):
+	"""Base class of M2-ISA-R's errors.
+
+	``line_info`` optionally locates the error in the CoreDSL source; the message
+	then ends with `` @ file:line``.
+	"""
+
+	def __init__(self, *args, line_info=None):
+		super().__init__(*args)
+		self.line_info = line_info
+
+	def __str__(self):
+		text = super().__str__()
+		if getattr(self.line_info, 'file_path', None) is None:
+			return text
+		return f'{text} @ {self.line_info.file_path}:{self.line_info.start_line_no}'
+
+class M2ValueError(M2Error, ValueError):
 	pass
 
-class M2ValueError(ValueError, M2Error):
-	pass
-
-class M2NameError(NameError, M2Error):
+class M2NameError(M2Error, NameError):
 	pass
 
 class M2DuplicateError(M2NameError):
 	pass
 
-class M2TypeError(TypeError, M2Error):
+class M2TypeError(M2Error, TypeError):
 	pass
 
-class M2SyntaxError(SyntaxError, M2Error):
+class M2SyntaxError(M2Error, SyntaxError):
 	pass
+
+class M2UnsupportedError(M2Error, NotImplementedError):
+	"""Valid input that this frontend, transform or backend cannot handle (yet)."""
 
 def flatten(xs):
 	for x in xs:

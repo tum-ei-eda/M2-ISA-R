@@ -17,7 +17,7 @@ from mako.template import Template
 
 
 from .instruction_utils import actual_size, reg_type_info, initializer_literal
-from ... import M2TypeError
+from ... import M2TypeError, M2UnsupportedError, M2ValueError
 from ...metamodel import arch, behav, type_info, attribute_info
 from . import BlockEndType
 from .instruction_generator import (generate_fields,
@@ -34,13 +34,16 @@ def write_child_reg_def(reg: Union[arch.Memory, arch.RegisterBank, arch.Register
 		logger.debug("this register is either the PC or main memory, skipping")
 		return
 
-	assert(isinstance(reg.ty, (type_info.ArrayType, type_info.PrimitiveType, type_info.PointerType)))
+	if not isinstance(reg.ty, (type_info.ArrayType, type_info.PrimitiveType, type_info.PointerType)):
+		raise M2UnsupportedError(f"ETISS does not support register {reg.name} of type {reg.ty}")
 	type_acc = reg_type_info(reg)
 	if isinstance(reg.ty, type_info.ArrayType):
 		array_txt = f"[{arch.get_const_or_val(reg.ty.length)}]"
-		assert(reg.ty.element_type.kind in (type_info.TypeKind.UINT, type_info.TypeKind.INT))
+		if reg.ty.element_type.kind not in (type_info.TypeKind.UINT, type_info.TypeKind.INT):
+			raise M2UnsupportedError(f"ETISS supports only integer registers, not {reg.name} of type {reg.ty}")
 	elif isinstance(reg.ty, type_info.PrimitiveType):
-		assert(reg.ty.kind in (type_info.TypeKind.UINT, type_info.TypeKind.INT))
+		if reg.ty.kind not in (type_info.TypeKind.UINT, type_info.TypeKind.INT):
+			raise M2UnsupportedError(f"ETISS supports only integer registers, not {reg.name} of type {reg.ty}")
 		array_txt = ""
 	elif isinstance(reg.ty, type_info.PointerType):
 			array_txt = f"[{arch.get_const_or_val(reg.data_range.length)}]" if arch.get_const_or_val(reg.data_range.length) > 1 else ""
@@ -58,10 +61,12 @@ def write_child_reg_def(reg: Union[arch.Memory, arch.RegisterBank, arch.Register
 		# 2) array of actual data type, for every index which is not aliased
 		type_acc = reg_type_info(reg)
 		if isinstance(reg.ty, type_info.ArrayType):
-			assert(reg.ty.element_type.kind in (type_info.TypeKind.UINT, type_info.TypeKind.INT))
+			if reg.ty.element_type.kind not in (type_info.TypeKind.UINT, type_info.TypeKind.INT):
+				raise M2UnsupportedError(f"ETISS supports only integer registers, not {reg.name} of type {reg.ty}")
 			size = actual_size(reg.ty.element_type.size)
 		elif isinstance(reg.ty, type_info.PrimitiveType):
-			assert(reg.ty.kind in (type_info.TypeKind.UINT, type_info.TypeKind.INT))
+			if reg.ty.kind not in (type_info.TypeKind.UINT, type_info.TypeKind.INT):
+				raise M2UnsupportedError(f"ETISS supports only integer registers, not {reg.name} of type {reg.ty}")
 			size = actual_size(reg.ty.size)
 		else:
 			raise "Register Types needs to be of Array or PrimitiveType"
@@ -75,10 +80,12 @@ def write_child_reg_def(reg: Union[arch.Memory, arch.RegisterBank, arch.Register
 	else:
 		size = None
 		if isinstance(reg.ty, type_info.PointerType):
-			assert(isinstance(reg.ty.ty, type_info.PrimitiveType))
+			if not isinstance(reg.ty.ty, type_info.PrimitiveType):
+				raise M2UnsupportedError(f"ETISS does not support alias {reg.name} of type {reg.ty}")
 			size = actual_size(reg.ty.ty.size)
 		else:
-			assert(isinstance(reg.ty, type_info.PrimitiveType))
+			if not isinstance(reg.ty, type_info.PrimitiveType):
+				raise M2UnsupportedError(f"ETISS does not support register {reg.name} of type {reg.ty}")
 			size = actual_size(reg.ty.size)
 		regs.append(f"{type_acc}{size} {reg.name}{array_txt}")
 
@@ -149,7 +156,8 @@ def build_reg_hierarchy(reg: Union[arch.Memory, arch.Alias, arch.Register, arch.
 			actual_regs.append(reg)
 	else:
 		# Alias of Aliases are not implemented => No Children
-		assert isinstance(reg, arch.Alias) and not isinstance(reg.parent, arch.Alias)
+		if not isinstance(reg, arch.Alias) or isinstance(reg.parent, arch.Alias):
+			raise M2UnsupportedError(f"ETISS does not support {reg.name}: aliases of aliases are not implemented")
 		actual_regs.append(reg)
 		return
 
@@ -277,7 +285,8 @@ def write_arch_specific_cpp(core: arch.CoreDef, start_time: str, output_path: pa
 		)
 		fill_length_updater = Template(filename=str(template_dir/'etiss_length_updater.mako')).render(core_name=core.name)
 	else:
-	    assert fill_mode == "empty", f"Unsupported fill_mode: {fill_mode}"
+	    if fill_mode != "empty":
+	    	raise M2ValueError(f"Unsupported fill_mode: {fill_mode}")
 	arch_source_template = Template(filename=str(template_dir/'etiss_arch_specific_cpp.mako'))
 
 	error_fn = None

@@ -14,6 +14,7 @@ from typing import List, Union
 from collections import defaultdict
 import xml.etree.ElementTree as ET
 from xml.etree import ElementTree, ElementInclude
+from ... import M2NameError, M2UnsupportedError, M2ValueError
 from ...metamodel import arch, type_info, attribute_info
 
 DEFAULT_ALIASES = {"zero": "x0", "ra": "x1", "sp": "x2", "gp": "x3", "tp": "x4", "t0": "x5", "t1": "x6", "t2": "x7", "s0": "x8", "fp": "x8", "s1": "x9", "a0": "x10", "a1": "x11", "a2": "x12", "a3": "x13", "a4": "x14", "a5": "x15", "a6": "x16", "a7": "x17", "s2": "x18", "s3": "x19", "s4": "x20", "s5": "x21", "s6": "x22", "s7": "x23", "s8": "x24", "s9": "x25", "s10": "x26", "s11": "x27", "t3": "x28", "t4": "x29", "t5": "x30", "t6": "x31"}
@@ -119,9 +120,11 @@ def process_gdb_xml_descr_args(args: List[str], cores: list):
 	args = [part.strip() for arg in args for part in arg.split(",") if part.strip()]
 
 	for descr in args:
-		assert ":" in descr, f"Invalid mapping: {descr}"
+		if ":" not in descr:
+			raise M2ValueError(f"Invalid GDB XML mapping {descr}, expected core:path")
 		core, xml_path = descr.split(":", 1)
-		assert core in cores, f"Unknown core: {core}"
+		if core not in cores:
+			raise M2NameError(f"Unknown core {core} in GDB XML mapping {descr}")
 		mapping = process_xml_descr(xml_path)
 		descr_mapping[core] = mapping
 	return descr_mapping
@@ -140,33 +143,33 @@ def get_gdb_mapping(mapping: dict,
 		for regnum, data in mapping.items():
 			name, sz = data
 			resolved = resolve_reg(name, (registers | memories), (register_aliases | memory_aliases | parameters))
-			assert resolved is not None, f"Register lookup failed: {name}"
-			if resolved is not None:
-				mem, idx = resolved
-				assert mem is not None, f"Register lookup failed: {name}"
-				if isinstance(mem, arch.Alias):  # alias
-					rng = mem.range
-					assert rng.length == 1, "Aliased ranges are not allowed"
-					assert idx is None
-					idx = rng.lower
-					mem = mem.parent
-				# assert mem.size == sz, f"Expected size missmatch: {mem.size} vs. {sz}"
-				# TODO: handle fcsr size
-				if isinstance(mem, arch.Parameter):
-					ele_size = mem.size
-				elif isinstance (mem.ty, type_info.ArrayType):
-					ele_size = mem.ty.element_type.size
-				elif isinstance (mem.ty, type_info.PrimitiveType):
-					ele_size = mem.ty.size
-				else:
-					# Alias of Alias is prohibited for now!
-					raise(f"{mem.ty} is not of Array/PrimitiveType!!!")
-				assert arch.get_const_or_val(ele_size) >= sz or name in [f"v{i}" for i in range(32)], f"Expected size missmatch: {ele_size} vs. {sz} [{name}]"
-				name2 = mem.name
-				name2 = HARCODED_NAMES.get(name2, name2)
-				if idx is not None:
-					name2 += str(idx)
-				gdb_mapping[regnum] = (name, name2)
+			if resolved is None or resolved[0] is None:
+				raise M2NameError(f"Register lookup failed: {name}")
+			mem, idx = resolved
+			if isinstance(mem, arch.Alias):  # alias
+				rng = mem.range
+				if rng.length != 1 or idx is not None:
+					raise M2ValueError(f"GDB register {name} maps to alias {mem.name}, which must be a single unindexed element")
+				idx = rng.lower
+				mem = mem.parent
+			# assert mem.size == sz, f"Expected size missmatch: {mem.size} vs. {sz}"
+			# TODO: handle fcsr size
+			if isinstance(mem, arch.Parameter):
+				ele_size = mem.size
+			elif isinstance (mem.ty, type_info.ArrayType):
+				ele_size = mem.ty.element_type.size
+			elif isinstance (mem.ty, type_info.PrimitiveType):
+				ele_size = mem.ty.size
+			else:
+				# Alias of Alias is prohibited for now!
+				raise M2UnsupportedError(f"GDB register {name} maps to {mem.name} of type {mem.ty}, not an array or scalar")
+			if arch.get_const_or_val(ele_size) < sz and name not in [f"v{i}" for i in range(32)]:
+				raise M2ValueError(f"GDB register {name} has {sz} bits, more than its {ele_size}-bit element")
+			name2 = mem.name
+			name2 = HARCODED_NAMES.get(name2, name2)
+			if idx is not None:
+				name2 += str(idx)
+			gdb_mapping[regnum] = (name, name2)
 	return gdb_mapping
 
 
@@ -206,8 +209,10 @@ def get_virtualstruct_regs(mapping: dict,
 				if mem.range.length == 1:
 					idx = mem.range.lower
 					aliased_csrs.add(idx)
-	assert main_reg is not None and isinstance(main_reg, arch.RegisterBank), "Unable to identify main_reg"
-	assert pc_reg is not None and isinstance(pc_reg, arch.Register), "Unable to identify pc_reg"
+	if not isinstance(main_reg, arch.RegisterBank):
+		raise M2ValueError("Unable to identify the main register file")
+	if not isinstance(pc_reg, arch.Register):
+		raise M2ValueError("Unable to identify the program counter")
 	VIRTUALSTRUCT_CLASSES = {
 		main_reg.name: "RegField",
 		**({float_reg.name: "FloatRegField"} if float_reg is not None else {}),
@@ -230,33 +235,34 @@ def get_virtualstruct_regs(mapping: dict,
 		for regnum, data in mapping.items():
 			name, sz = data
 			resolved = resolve_reg(name, (registers | memories), (register_aliases | memory_aliases | parameters))
-			assert resolved is not None, f"Register lookup failed: {name}"
-			if resolved is not None:
-				mem, idx = resolved
-				assert mem is not None, f"Register lookup failed: {name}"
-				if isinstance(mem, arch.Alias):  # alias
-					rng = mem.range
-					assert rng.length == 1, "Aliased ranges are not allowed"
-					assert idx is None
-					idx = rng.lower
-					mem = mem.parent
-				# assert mem.size == sz, f"Expected size missmatch: {mem.size} vs. {sz}"
-				# TODO: handle fcsr size
-				if isinstance(mem, arch.Parameter):
-					ele_size = mem.size
-				elif isinstance (mem.ty, type_info.ArrayType):
-					ele_size = mem.ty.element_type.size
-				elif isinstance (mem.ty, type_info.PrimitiveType):
-					ele_size = mem.ty.size
-				else:
-					# Alias of Alias is prohibited for now!
-					raise(f"{mem.ty} is not of Array/PrimitiveType!!!")
-				name = mem.name
-				assert arch.get_const_or_val(ele_size) >= sz or name in [f"v{i}" for i in range(32)], f"Expected size missmatch: {ele_size} vs. {sz} [{name}]"
-				virtualstruct_class = VIRTUALSTRUCT_CLASSES.get(name)
-				# if not isinstance(mem, arch.Parameter):
-				assert virtualstruct_class is not None, f"Unable to find VirtualStruct class for reg: {name}"
-				virtualstruct_regs[virtualstruct_class].append(idx)
+			if resolved is None or resolved[0] is None:
+				raise M2NameError(f"Register lookup failed: {name}")
+			mem, idx = resolved
+			if isinstance(mem, arch.Alias):  # alias
+				rng = mem.range
+				if rng.length != 1 or idx is not None:
+					raise M2ValueError(f"GDB register {name} maps to alias {mem.name}, which must be a single unindexed element")
+				idx = rng.lower
+				mem = mem.parent
+			# assert mem.size == sz, f"Expected size missmatch: {mem.size} vs. {sz}"
+			# TODO: handle fcsr size
+			if isinstance(mem, arch.Parameter):
+				ele_size = mem.size
+			elif isinstance (mem.ty, type_info.ArrayType):
+				ele_size = mem.ty.element_type.size
+			elif isinstance (mem.ty, type_info.PrimitiveType):
+				ele_size = mem.ty.size
+			else:
+				# Alias of Alias is prohibited for now!
+				raise M2UnsupportedError(f"GDB register {name} maps to {mem.name} of type {mem.ty}, not an array or scalar")
+			name = mem.name
+			if arch.get_const_or_val(ele_size) < sz and name not in [f"v{i}" for i in range(32)]:
+				raise M2ValueError(f"GDB register {name} has {sz} bits, more than its {ele_size}-bit element")
+			virtualstruct_class = VIRTUALSTRUCT_CLASSES.get(name)
+			# if not isinstance(mem, arch.Parameter):
+			if virtualstruct_class is None:
+				raise M2NameError(f"Unable to find VirtualStruct class for register {name}")
+			virtualstruct_regs[virtualstruct_class].append(idx)
 	if virtualstruct_regs is not None:
 		virtualstruct_regs = {key: list_to_ranges(val) for key, val in virtualstruct_regs.items()}
 	return virtualstruct_regs

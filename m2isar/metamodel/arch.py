@@ -198,7 +198,8 @@ class FnParam(Named):
 	"""The array width of this parameter."""
 
 	def __init__(self, name, param_type : Union[type_info.PrimitiveType, type_info.FixedType, type_info.PointerType]):
-		assert isinstance(param_type, (type_info.PrimitiveType, type_info.FixedType, type_info.PointerType))
+		if not isinstance(param_type, (type_info.PrimitiveType, type_info.FixedType, type_info.PointerType)):
+			raise M2TypeError(f"Unsupported type {param_type} of function parameter {name}")
 		self.ty = param_type
 		super().__init__(name)
 
@@ -236,17 +237,14 @@ class Variable(Symbol):
 		value=None, # Compile Time information
 		children=[] # Array support might require this
     ):
-        assert isinstance(ty, (type_info.PrimitiveType, type_info.FixedType, type_info.ArrayType))
-
-        if isinstance(ty, (type_info.PrimitiveType, type_info.FixedType)):
-            assert ty.kind.is_scalar
-        elif isinstance(ty, type_info.ArrayType):
-			# only allow 1D arrays for now
-            assert ty.element_type.kind.is_scalar
+        element = ty.element_type if isinstance(ty, type_info.ArrayType) else ty
+        if not isinstance(element, (type_info.PrimitiveType, type_info.FixedType)) or not element.kind.is_scalar:
+            raise M2TypeError(f"Unsupported type {ty} of variable {name}; only scalars and 1-D arrays of scalars are supported")
 
         self.value = value
         self.children = children
-        assert (len(self.children) == 0 or isinstance(ty, type_info.ArrayType))
+        if self.children and not isinstance(ty, type_info.ArrayType):
+            raise M2TypeError(f"Variable {name} has children but is no array")
 
         super().__init__(name, ty, attributes)
 
@@ -360,7 +358,8 @@ class Memory(Symbol):
 		self.children = []
 		self._initval = {}
 		self.parent = None # Just Legacy
-		assert element_type.kind.is_numeric
+		if not element_type.kind.is_numeric:
+			raise M2TypeError(f"Memory {name} needs a numeric element type, not {element_type}")
 		super().__init__(name, type_info.ArrayType(element_type, length), attributes)
 
 
@@ -411,7 +410,8 @@ class Alias(Symbol):
 		self.range = range
 		self.ty = type
 		self._initval = {}
-		assert isinstance(parent.ty, (type_info.ArrayType, type_info.PrimitiveType))
+		if not isinstance(parent.ty, (type_info.ArrayType, type_info.PrimitiveType)):
+			raise M2TypeError(f"Alias {name} refers to {parent.name} of type {parent.ty}; only arrays and scalars can be aliased")
 		super().__init__(name, type, attributes)
 
 
