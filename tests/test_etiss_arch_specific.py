@@ -1,4 +1,4 @@
-"""Regression checks for absent instruction widths in generated ETISS code."""
+"""Regression checks for generated ETISS architecture code."""
 
 from pathlib import Path
 import shutil
@@ -8,6 +8,64 @@ from types import SimpleNamespace
 import unittest
 
 from mako.template import Template
+
+
+class FloatRegisterAccessTest(unittest.TestCase):
+    def test_float_access_uses_its_own_register_layout(self):
+        compiler = shutil.which("g++") or shutil.which("clang++")
+        if compiler is None:
+            self.skipTest("A C++ compiler is required for the generated-code regression")
+        template = Path(__file__).resolve().parents[1] / "m2isar/backends/etiss/templates/etiss_arch_specific_h.mako"
+        for main_pointer in (False, True):
+            for float_pointer in (False, True):
+                with self.subTest(main_pointer=main_pointer, float_pointer=float_pointer):
+                    def register(name, size, pointer):
+                        return SimpleNamespace(name=name, children=[object()] if pointer else [],
+                                               ty=SimpleNamespace(element_type=SimpleNamespace(size=size)))
+                    generated = Template(filename=str(template)).render(
+                        start_time="test", core_name="Guard",
+                        main_reg=register("X", 32, main_pointer),
+                        float_reg=register("F", 64, float_pointer),
+                        vector_reg=None, csr_reg=None,
+                    )
+                    start = generated.index("    virtual uint64_t _read", generated.index("class FloatRegField_"))
+                    end = generated.index("\n};", start)
+                    methods = generated[start:end]
+                    source = r'''
+#include <cassert>
+#include <cstddef>
+#include <cstdint>
+using etiss_uint64 = uint64_t;
+namespace etiss {
+enum Severity { VERBOSE };
+template<typename... Args> void log(Severity, Args...) {}
+}
+'''
+                    source += "struct Guard { etiss_uint64 " + ("*" if float_pointer else "") + "F[1]; };\n"
+                    source += r'''
+struct Access {
+    struct { void *structure_; } parent_;
+    unsigned gprid_ = 0;
+    size_t bitwidth_ = 64;
+    const char *name_ = "F0";
+'''
+                    source += methods + "\n};\nint main() {\n"
+                    source += "etiss_uint64 value = 0; Guard state = {{&value}};\n" if float_pointer else "Guard state = {{0}};\n"
+                    source += r'''
+Access access;
+access.parent_.structure_ = &state;
+const uint64_t expected = UINT64_C(0xfedcba9876543210);
+access._write(expected, 0);
+assert(access._read(0) == expected);
+'''
+                    source += "assert(value == expected);\n" if float_pointer else "assert(state.F[0] == expected);\n"
+                    source += "}\n"
+                    with tempfile.TemporaryDirectory() as directory:
+                        cpp, executable = Path(directory) / "access.cpp", Path(directory) / "access"
+                        cpp.write_text(source)
+                        subprocess.run([compiler, "-std=c++11", "-Wall", "-Wextra", "-Werror",
+                                        str(cpp), "-o", str(executable)], check=True, capture_output=True)
+                        subprocess.run([str(executable)], check=True, capture_output=True)
 
 
 class InvalidInstructionCallbacksTest(unittest.TestCase):
