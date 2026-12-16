@@ -16,6 +16,7 @@ from typing import Any, cast
 
 from ...metamodel import arch, behav, attribute_info
 from .ExprVisitor import ExprVisitor
+from .control_flow import stray_control_flow_locations
 
 # pylint: disable=unused-argument
 
@@ -85,6 +86,7 @@ class VarAccessVisitor(ExprVisitor):
 	@generate.register
 	def _(self, expr: behav.VarDefinition, context: attribute_info.AccessContext):
 		var = cast(Any, expr.var)
+		context.writes.append(var)
 		var.attributes["static"] = attribute_info.AccessAttribute.RW
 		return attribute_info.AccessAttribute.RW
 
@@ -100,17 +102,15 @@ class VarAccessVisitor(ExprVisitor):
 	def _(self, expr: behav.Assignment, context: attribute_info.AccessContext):
 		self.generate(expr.target, context)
 
+		# Even a runtime expression may write a local via ++ or --.
+		value_access = self.generate(expr.expr, context)
 		expr_static = attribute_info.AccessAttribute.NONE
-		if context.access_is_static != attribute_info.AccessAttribute.NONE or isinstance(expr.target, behav.VarDefinition):
-			expr_static = self.generate(expr.expr, context)
-
-			if expr_static != attribute_info.AccessAttribute.NONE:
-				expr_static = attribute_info.AccessAttribute.RW
-		else:
-			expr_static = attribute_info.AccessAttribute.NONE
+		if value_access and (context.access_is_static or isinstance(expr.target, behav.VarDefinition)):
+			expr_static = attribute_info.AccessAttribute.RW
 
 		if isinstance(expr.target, behav.NamedReference) and isinstance(expr.target.reference, arch.Variable):
 			target_ref = cast(Any, expr.target.reference)
+			context.writes.append(target_ref)
 			target_ref.attributes["static"] &= expr_static
 
 		if isinstance(expr.target, behav.VarDefinition):
@@ -126,22 +126,30 @@ class VarAccessVisitor(ExprVisitor):
 
 	@generate.register
 	def _(self, expr: behav.LoopBase, context: attribute_info.AccessContext):
+		first_write = len(context.writes)
 		init = [self.generate(x, context) for x in expr.init]
 		cond = self.generate(expr.cond, context)
-		stmt_context = dataclasses.replace(context, access_is_static=cond)
+		# Translation-time break/continue could skip emitted runtime closing
+		# braces. Keep loops with these exits wholly in the runtime domain.
+		exits = any(stray_control_flow_locations(stmt) for stmt in expr.stmts)
+		access = attribute_info.AccessAttribute.NONE if exits else cond
+		stmt_context = dataclasses.replace(context, access_is_static=access)
 		stmts = [self.generate(x, stmt_context) for x in expr.stmts]
 		updates = [self.generate(x, stmt_context) for x in expr.updates]
-		valid = [x for x in init + [cond] + stmts + updates if x is not None]
+		valid = [x for x in init + [cond, access] + stmts + updates if x is not None]
 		loop_access = min(valid) if valid else cond
 
-		# A for-loop iterator belongs to the same execution domain as its loop.
-		# If a runtime-dependent branch (including break/continue) makes the body
-		# dynamic, its initializer and update must not remain generator-static.
+		# A branch in the body can force runtime execution after we visited
+		# the condition. Mark all locals written by the loop, including indices
+		# declared before it, so their declarations and reads agree at emission.
 		if loop_access == attribute_info.AccessAttribute.NONE:
-			for init_stmt in expr.init:
-				if isinstance(init_stmt, behav.Assignment) and isinstance(init_stmt.target, behav.VarDefinition):
-					init_stmt.target.var.attributes["static"] = loop_access
+			for var in context.writes[first_write:]:
+				var.attributes["static"] = loop_access
 
+		# Retain the control-flow domain for code generators. Runtime assignments
+		# in the body can be emitted by a static loop without making its iterator
+		# dynamic; runtime-dependent control flow cannot.
+		expr.static_access = loop_access
 		return loop_access
 
 	@generate.register
@@ -168,6 +176,7 @@ class VarAccessVisitor(ExprVisitor):
 				target = target.expr
 			reference = getattr(target, 'reference', None)
 			if isinstance(reference, arch.Variable):
+				context.writes.append(reference)
 				static = attribute_info.AccessAttribute.RW if (
 					context.access_is_static != attribute_info.AccessAttribute.NONE
 					and right != attribute_info.AccessAttribute.NONE) else attribute_info.AccessAttribute.NONE
