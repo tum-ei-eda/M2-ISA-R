@@ -1,6 +1,10 @@
 
 from enum import Enum, IntEnum, auto, IntFlag
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+	from .arch import Variable
 
 class MemoryAttribute(Enum):
 	IS_MAIN_MEM = auto()
@@ -64,6 +68,8 @@ class AccessContext:
 	a static element
 	"""
 	access_is_static: AccessAttribute = AccessAttribute.RW
+	# Nested blocks share the enclosing operation's write history.
+	writes: list["Variable"] = field(default_factory=list)
 
 class Qualifier(IntFlag):
     NONE = 0

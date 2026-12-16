@@ -1,4 +1,4 @@
-"""Issue #143: execute both translation stages of coverage-instrumented loops."""
+"""Execute both translation stages of ETISS loops (#143 and #150)."""
 from pathlib import Path
 import shutil
 import subprocess
@@ -40,6 +40,18 @@ TYPES = '#include <cstdint>\n' + ''.join(
     f'using etiss_{kind}{bits} = {kind}{bits}_t;\n'
     for kind in ('int', 'uint') for bits in (8, 16, 32, 64))
 
+BIT_SCAN = """
+if (rd != 0) {{
+    unsigned<6> result = {initial};
+    unsigned<6> i = 0;
+    while (i < 32) {{
+        {step}
+        i = (unsigned<6>)(i + 1);
+    }}
+    X[rd] = result;
+}}
+"""
+
 
 class LoopCoverageTests(unittest.TestCase):
     def run_checked(self, args, cwd, timeout=30):
@@ -64,7 +76,7 @@ class LoopCoverageTests(unittest.TestCase):
     def test_translator_and_emitted_loop_execute_with_and_without_coverage(self):
         # The first case is the reported static iterator with runtime slices.
         # Others guard runtime loop control, continue, nesting and post-tests.
-        cases = [
+        loops = [
             (None, 70),
             ('for(int i=0;i<32;i+=8){if(i==8)continue;'
              'X[rd]+=(unsigned<32>)X[rs1][i+7:i]*(unsigned<32>)X[rs2][i+7:i];}', 58),
@@ -75,19 +87,31 @@ class LoopCoverageTests(unittest.TestCase):
             ('for(int i=0;i<4;i+=1){for(int j=0;j<2;j+=1){X[rd]+=1;}}', 8),
             ('int i=0;do{X[rd]+=1;i+=1;}while(i<4);', 4),
             ('int i=0;while(i<4){X[rd]+=1;i+=1;}', 4),
+            ('int i=0;while(i<16){int j=i;if((X[rs1]>>j)&1) X[rd]+=1;i+=1;}', 2),
         ]
-        for body, expected in cases:
+        cases = [(body, {0x04030201: expected}) for body, expected in loops]
+        # CORE-V FL1, FF1 and CNT share the same six-bit loop index. Reuse
+        # each emitted instruction across inputs to catch frozen shift counts.
+        cases.extend([
+            (BIT_SCAN.format(initial=32, step='if (((X[rs1] >> i) & 1) != 0) { result = i; }'),
+             {0x04030201: 26, 0: 32, 0x80000000: 31, 0x1208: 12}),
+            (BIT_SCAN.format(initial=32, step='if ((result == 32) && (((X[rs1] >> i) & 1) != 0)) { result = i; }'),
+             {0x04030201: 0, 0: 32, 0x80000000: 31, 0x1208: 3}),
+            (BIT_SCAN.format(initial=0, step='result = (unsigned<6>)(result + ((X[rs1] >> i) & 1));'),
+             {0x04030201: 5, 0: 0, 0x80000000: 1, 0x1208: 3}),
+        ])
+        for body, vectors in cases:
             for coverage in (False, True):
                 with self.subTest(body=body, coverage=coverage), tempfile.TemporaryDirectory() as directory:
                     root = Path(directory)
                     model, _ = self.parse(root, body)
                     source_instruction = next(i for i in model.cores['LoopCoverage'].instructions.values()
                                               if i.name == 'DOTP')
-                    loop = source_instruction.operation.statements[0].statements[1]
                     counters = ''
                     if coverage and body is None:
-                        counters = (f' && counts[{loop.cond.line_info.id}]==5'
-                                    f' && counts[{loop.body.line_info.id}]==4')
+                        loop = source_instruction.operation.statements[0].statements[1]
+                        counters = (f'if (counts[{loop.cond.line_info.id}] != 5'
+                                    f' || counts[{loop.body.line_info.id}] != 4) return 1;')
                     merge_always_blocks(model)
                     lower_loops(model)
                     core = model.cores['LoopCoverage']
@@ -113,13 +137,18 @@ unsigned rd=3,rs1=1,rs2=2;
                     runtime = root / 'runtime.cpp'
                     runtime.write_text(TYPES + '''
 #include <cstdarg>
+#include <cstdlib>
+#include <iostream>
 #include <map>
 std::map<int,int> counts;
 void etiss_coverage_count(int n,...){va_list args;va_start(args,n);
 while(n--)++counts[va_arg(args,int)];va_end(args);}
 struct LoopCoverage{uint32_t X[32]={};uint64_t instructionPointer=0,nextPc=0;};
-int main(){LoopCoverage state;auto cpu=&state;
-state.X[1]=0x04030201;state.X[2]=0x08070605;
-''' + emitted + f'\nreturn state.X[3]=={expected}{counters} ? 0:1;}}')
+int main(int argc, char **argv){LoopCoverage state;auto cpu=&state;
+state.X[1]=std::strtoul(argv[1],nullptr,10);state.X[2]=0x08070605;
+''' + emitted + '\n' + counters + '\nstd::cout << state.X[3];}')
                     self.run_checked(['g++', '-std=c++14', runtime, '-o', root / 'runtime'], root)
-                    self.run_checked([root / 'runtime'], root, timeout=3)
+                    for value, expected in vectors.items():
+                        with self.subTest(rs1=hex(value)):
+                            actual = self.run_checked([root / 'runtime', value], root, timeout=3)
+                            self.assertEqual(int(actual), expected)

@@ -52,3 +52,23 @@ class LoopImprovementsTest(unittest.TestCase):
         self.assertEqual(access, ai.AccessAttribute.NONE)
         self.assertEqual(iterator.attributes['static'], ai.AccessAttribute.NONE)
         self.assertEqual(loop.body.attributes[ai.BlockAttribute.ACCESS], ai.AccessAttribute.NONE)
+
+    def test_runtime_while_demotes_only_written_locals(self):
+        ty = type_info.PrimitiveType(type_info.TypeKind.INT, 32)
+        index = arch.Variable('index', ty, attributes={})
+        limit = arch.Variable('limit', ty, attributes={})
+        result = arch.Variable('result', ty, attributes={})
+        flag = arch.Variable('flag', ty, attributes={'static': ai.AccessAttribute.NONE})
+        condition = behav.BinaryOperation(behav.NamedReference(index), behav.Operator('<'),
+                                          behav.NamedReference(limit))
+        update = behav.UnaryOperation(behav.Operator('++'), behav.NamedReference(index), postfix=True)
+        loop = behav.WhileLoop(condition, behav.Block([
+            behav.Assignment(behav.NamedReference(result), update),
+            behav.Conditional([behav.NamedReference(flag)], [behav.Block([behav.Break()])]),
+        ]))
+        operation = behav.Operation([behav.VarDefinition(index), behav.VarDefinition(limit),
+                                     behav.VarDefinition(result), loop])
+        VarAccessVisitor().generate(operation, ai.AccessContext())
+        self.assertEqual(index.attributes['static'], ai.AccessAttribute.NONE)
+        self.assertEqual(result.attributes['static'], ai.AccessAttribute.NONE)
+        self.assertEqual(limit.attributes['static'], ai.AccessAttribute.RW)
