@@ -13,13 +13,41 @@ import json
 from math import ceil
 from typing import Optional, Set, Union
 from collections import defaultdict
+from fractions import Fraction
 
 import numpy as np
 
 from m2isar.metamodel import arch, behav, type_info, attribute_info
-from m2isar.metamodel.type_info import TypeKind, ArrayType, PointerType
+from m2isar.metamodel.type_info import TypeKind, ArrayType, PointerType, FixedType, QuantizationMode, OverflowMode
 
 logger = logging.getLogger("coredsl2_writer")
+
+
+def value_str(value) -> str:
+    """A constant's CoreDSL text. A ``Fraction`` (a fixed-point constant, always a
+    finite binary fraction) is written as its exact decimal with a point, so that it
+    reads back as the same fixed-point literal: ``Fraction(-3, 4)`` -> ``-0.75``,
+    ``Fraction(2)`` -> ``2.0``."""
+    if isinstance(value, Fraction):
+        k = value.denominator.bit_length() - 1
+        assert value.denominator == 1 << k, f"{value} is not a binary fraction"
+        digits = str(abs(value.numerator) * 5 ** k).rjust(k + 1, "0")  # |value| * 10**k
+        whole, frac = digits[:len(digits) - k], digits[len(digits) - k:]
+        return f"{'-' if value < 0 else ''}{whole}.{frac or '0'}"
+    if isinstance(value, np.integer):
+        return str(int(value))
+    return str(value)
+
+
+def fixed_type_str(ty: FixedType) -> str:
+    """``fixed<W, I, S, Q, O>``, trailing arguments left out where they are the defaults
+    (signed, AC_TRN, AC_WRAP)."""
+    args = [str(arch.get_const_or_val(ty.size)), str(arch.get_const_or_val(ty.int_bits)),
+            "true" if ty.signed else "false", ty.q_mode.name, ty.o_mode.name]
+    defaults = [None, None, "true", QuantizationMode.AC_TRN.name, OverflowMode.AC_WRAP.name]
+    while len(args) > 2 and args[-1] == defaults[len(args) - 1]:
+        args.pop()
+    return f"fixed<{', '.join(args)}>"
 
 
 class CoreDSL2Writer:
@@ -56,11 +84,8 @@ class CoreDSL2Writer:
 
     def write(self, text, nl=False):
         # print("text", text, type(text))
-        if isinstance(text, np.int64):
-            text = int(text)
-        if isinstance(text, int):
-            text = str(text)
-        assert isinstance(text, str)
+        if not isinstance(text, str):
+            text = value_str(text)
         lines = text.split("\n")
         for i, line in enumerate(lines):
             if self.isstartofline:
@@ -102,6 +127,11 @@ class CoreDSL2Writer:
         }
         # if isinstance(ty, FunctionType):
         assert not isinstance(ty, ArrayType)
+        if isinstance(ty, type_info.FunctionType) and ty.fixed_type is not None:
+            ty = ty.fixed_type  # a function returning a fixed-point value
+        if isinstance(ty, FixedType):
+            self.write(fixed_type_str(ty))
+            return
         kind_str = KIND2STR.get(ty.kind)
         assert kind_str is not None, f"Missing string for type kind {ty.kind}"
         self.write(kind_str)
@@ -439,7 +469,7 @@ class CoreDSL2Writer:
             if isinstance(register_bank.ty, ArrayType):
                 if len(initval) == register_bank.ty.length:
                     self.write(" = ")
-                    initval_str = ", ".join(str(initval[key]) for key in sorted(initval))
+                    initval_str = ", ".join(value_str(initval[key]) for key in sorted(initval))
                     self.write("{" + initval_str + "}")
                     self.write(";", nl=True)
                 else:
@@ -521,7 +551,7 @@ class CoreDSL2Writer:
             if isinstance(memory.ty, ArrayType):
                 if len(initval) == memory.ty.length:
                     self.write(" = ")
-                    initval_str = ", ".join(str(initval[key]) for key in sorted(initval))
+                    initval_str = ", ".join(value_str(initval[key]) for key in sorted(initval))
                     self.write("{" + initval_str + "}")
                     self.write(";", nl=True)
                 else:

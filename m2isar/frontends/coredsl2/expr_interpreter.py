@@ -6,7 +6,13 @@
 # Chair of Electrical Design Automation
 # Technical University of Munich
 
-"""Very crude expression evaluation functions for use during model generation."""
+"""Very crude expression evaluation functions for use during model generation.
+
+A fixed-point literal evaluates to its exact value as a Fraction, so it can
+initialize state; arithmetic on fixed-point constants is not evaluated here.
+"""
+
+from fractions import Fraction
 
 from ... import M2ValueError
 from ...diagnostics import M2ValidationError
@@ -14,6 +20,13 @@ from .constant_expressions import BINARY, cast_integer
 from ...metamodel import arch, behav, type_info
 from ...metamodel.utils.ExprVisitor import ExprVisitor
 from functools import singledispatchmethod
+
+
+def _integer(value):
+	"""``value`` if it is an integer; fixed-point constants only evaluate as (negated) literals."""
+	if isinstance(value, Fraction):
+		raise M2ValueError("fixed-point constants cannot be combined in constant expressions")
+	return value
 
 
 class ExprInterpreterVisitor(ExprVisitor):
@@ -29,11 +42,15 @@ class ExprInterpreterVisitor(ExprVisitor):
 
 	@generate.register
 	def _(self, expr: behav.Literal, context):
+		if isinstance(expr.ty, type_info.FixedType):
+			return Fraction(expr.value)
 		return int(expr.value)
 
 	@generate.register
 	def _(self, expr: behav.TypeConv, context):
-		value = self.generate(expr.expr, context)
+		if expr.fixed_type is not None:
+			return self._fixed_cast(expr, self.generate(expr.expr, context))
+		value = _integer(self.generate(expr.expr, context))
 		width = arch.get_const_or_val(expr.size)
 		if width is None:
 			from ...transforms.infer_types.visitor import InferTypesMutator
@@ -46,6 +63,23 @@ class ExprInterpreterVisitor(ExprVisitor):
 			return cast_integer(value, width, expr.data_type == type_info.TypeKind.INT)
 		except ValueError as exc:
 			raise M2ValueError(str(exc)) from exc
+
+	@staticmethod
+	def _fixed_cast(expr: behav.TypeConv, value):
+		"""The exact value of a cast to a fixed-point type: a literal converts by value and
+		must fit exactly (rounding and saturation of constants are not evaluated); any
+		other integer operand is reinterpreted as the target's stored bits."""
+		from ...metamodel.utils import fixed_point  # not at module level: arch imports this module
+		target = fixed_point.fixed_format(type_info.FixedType(expr.fixed_type.kind,
+			arch.get_const_or_val(expr.fixed_type.size), arch.get_const_or_val(expr.fixed_type.int_bits)))
+		if target is None:
+			raise M2ValueError("fixed-point cast width must be a constant")
+		if expr.literal_operand:
+			if not fixed_point.fixed_holds_value(target, value):
+				raise M2ValueError(f"constant {value} is not exactly representable in {expr.fixed_type}")
+			return Fraction(value)
+		bits = cast_integer(_integer(value), target.width, target.signed)
+		return Fraction(bits) * Fraction(2) ** -target.frac_bits
 
 	@generate.register
 	def _(self, expr: behav.NamedReference, context):
@@ -62,13 +96,13 @@ class ExprInterpreterVisitor(ExprVisitor):
 
 	@generate.register
 	def _(self, expr: behav.BinaryOperation, context):
-		left = self.generate(expr.left, context)
+		left = _integer(self.generate(expr.left, context))
 		op = expr.op.value
 		if context and op == '&&' and not left:
 			return 0
 		if context and op == '||' and left:
 			return 1
-		right = self.generate(expr.right, context)
+		right = _integer(self.generate(expr.right, context))
 		if op in BINARY:
 			value = int(BINARY[op](left, right))
 			if context and op in ('&', '|', '^'):
@@ -128,6 +162,7 @@ class ExprInterpreterVisitor(ExprVisitor):
 		right = self.generate(expr.right, context)
 		if expr.op.value == '-':
 			return -right
+		right = _integer(right)
 		if context and expr.op.value in ('+', '~', '!'):
 			if expr.op.value == '+':
 				return right
